@@ -2,12 +2,12 @@ use v5.40;
 use experimental qw(class builtin);
 
 class Exotic::CLI {
-    use Getopt::Long    ();
-    use JSON::PP        ();
-    use Exotic          ();
-    use Exotic::Receipt ();
+    use Getopt::Long     ();
+    use JSON::PP         ();
+    use Exotic           ();
+    use Exotic::Receipt  ();
     use Exotic::Lockfile ();
-    use builtin         qw[is_bool];
+    use builtin          qw[is_bool];
     #
     field $out : param = \*STDOUT;
     field $err : param = \*STDERR;
@@ -19,8 +19,7 @@ class Exotic::CLI {
         my ( $target, $sysroot, $ver, $force, $skip_test, $json, $cflags, $libs, $ffi, $bin, $verbose, $help );
         my ( @with, @without, @raw_opts );
         #
-
-        my $parser = Getopt::Long::Parser->new(config => [qw(no_ignore_case pass_through)]);
+        my $parser = Getopt::Long::Parser->new( config => [qw(no_ignore_case pass_through)] );
         my $ok     = $parser->getoptionsfromarray(
             $args_ref,
             'target|t=s'  => \$target,
@@ -179,44 +178,36 @@ USAGE
     }
 
     method cmd_install (@args) {
-          my ($locked, $lock_file, $strict) = (false, 'exotic.lock', true);
-          my $pre = Getopt::Long::Parser->new(config => [qw(no_ignore_case pass_through)]);
-          $pre->getoptionsfromarray(\@args,
-              'locked'    => \$locked,
-              'lock=s'    => \$lock_file,
-              'strict!'   => \$strict,
-          ) or die "Invalid install options\n";
-    #
-          my %parsed = parse_spec_opts(\@args);
-          my ($spec_opts, $flags) = @parsed{qw(spec_opts flags)};
-    #
-          my @receipts;
-          if ($locked) {
-              @receipts = Exotic->install_locked($lock_file, $spec_opts->%*, strict => $strict);
-          }
-          else {
-              die "Usage: exotic install [options] <spec>...\n" unless @args;
-              for my $spec (@args) {
-                  push @receipts, Exotic->install($spec, $spec_opts->%*);
-              }
-          }
-    #
-          if ($flags->{json}) {
-              my $payload = @receipts == 1 ? $receipts[0]->to_hash : [ map { $_->to_hash } @receipts ];
-              print {$out} json_encode($payload);
-          }
-          else {
-              for my $r (@receipts) {
-                  next if $self->_print_receipt_flags($r, $flags);
-                  $self->say_out(sprintf('[%s] %s@%s -> %s',
-                      $r->provider // 'sandbox',
-                      $r->name,
-                      $r->version // '?',
-                      $r->prefix  // $r->source));
-              }
-          }
-          return 0;
-      }
+        my ( $locked, $lock_file, $strict ) = ( false, 'exotic.lock', true );
+        my $pre = Getopt::Long::Parser->new( config => [qw(no_ignore_case pass_through)] );
+        $pre->getoptionsfromarray( \@args, 'locked' => \$locked, 'lock=s' => \$lock_file, 'strict!' => \$strict ) or die "Invalid install options\n";
+        #
+        my %parsed = parse_spec_opts( \@args );
+        my ( $spec_opts, $flags ) = @parsed{qw(spec_opts flags)};
+        #
+        my @receipts;
+        if ($locked) {
+            @receipts = Exotic->install_locked( $lock_file, $spec_opts->%*, strict => $strict );
+        }
+        else {
+            die "Usage: exotic install [options] <spec>...\n" unless @args;
+            for my $spec (@args) {
+                push @receipts, Exotic->install( $spec, $spec_opts->%* );
+            }
+        }
+        #
+        if ( $flags->{json} ) {
+            my $payload = @receipts == 1 ? $receipts[0]->to_hash : [ map { $_->to_hash } @receipts ];
+            print {$out} json_encode($payload);
+        }
+        else {
+            for my $r (@receipts) {
+                next if $self->_print_receipt_flags( $r, $flags );
+                $self->say_out( sprintf( '[%s] %s@%s -> %s', $r->provider // 'sandbox', $r->name, $r->version // '?', $r->prefix // $r->source ) );
+            }
+        }
+        return 0;
+    }
 
     method cmd_test (@args) {
         my %parsed = parse_spec_opts( \@args );
@@ -300,91 +291,77 @@ USAGE
     }
 
     method cmd_providers (@args) {
-          my ($all, $target, $json);
-          my $parser = Getopt::Long::Parser->new(config => [qw(no_ignore_case)]);
-          $parser->getoptionsfromarray(\@args,
-              'all|a'      => \$all,
-              'target|t=s' => \$target,
-              'json'       => \$json,
-          ) or die "Invalid options for providers\n";
-
-          my @list = Exotic->providers(
-              ($all    ? (all    => true)    : ()),
-              ($target ? (target => $target) : ()),
-          );
-
-          if ($json) {
-              print {$out} json_encode(\@list);
-              return 0;
-          }
-
-          for my $p (@list) {
-              my $status = !$p->{supported_on_os}
-                  ? 'unsupported-os'
-                  : ($p->{available} ? 'available' : 'unavailable');
-              my $flags = join(', ',
-                  ($p->{system_mutating} ? 'system-mutating' : 'sandbox'),
-                  ($p->{supports_cross}  ? 'cross'           : 'host-only'));
-              $self->say_out(sprintf('%-10s %-15s (%s)', $p->{id}, $status, $flags));
-          }
-          return 0;
-      }
-
-    method cmd_gc (@args) {
-            my ($dry_run, $work_only, $keep_latest, $keep_roots, $json);
-            my @lock_files;
-            my $parser = Getopt::Long::Parser->new(config => [qw(no_ignore_case pass_through)]);
-            my $ok = $parser->getoptionsfromarray(
-                \@args,
-                'dry-run|n'   => \$dry_run,
-                'work'        => \$work_only,
-                'keep-latest' => \$keep_latest,
-                'keep-roots'  => \$keep_roots,
-                'lock=s@'     => \@lock_files,
-                'json'        => \$json,
-            );
-            die "Invalid options for gc\n" unless $ok;
-
-            my $store = Exotic->resolver->store;
-            if ($work_only) {
-                my $cleaned = $dry_run ? (-d $store->work_root) : $store->prune_work;
-                if ($json) {
-                    print {$out} json_encode({ work_cleaned => ($cleaned ? true : false), dry_run => ($dry_run ? true : false) });
-                }
-                else {
-                    $self->say_out($cleaned
-                        ? ($dry_run ? 'Would clean .work directory.' : 'Cleaned .work directory.')
-                        : 'Nothing to clean.');
-                }
-                return 0;
-            }
-
-            my @extra_roots;
-            for my $lf (@lock_files) {
-                push @extra_roots, Exotic::Lockfile->read_file($lf)->digests;
-            }
-
-            my $res = $store->gc(
-                dry_run             => ($dry_run     // false),
-                keep_latest         => ($keep_latest // false),
-                extra_roots         => \@extra_roots,
-                ignore_stored_roots => (@lock_files && !$keep_roots) ? true : false,
-            );
-            if ($json) {
-                print {$out} json_encode($res);
-                return 0;
-            }
-
-            my $verb = $res->{dry_run} ? 'Would remove' : 'Removed';
-            for my $item ($res->{removed}->@*) {
-                $self->say_out(sprintf('%s %s@%s (%s, %d bytes)',
-                    $verb, $item->{name}, $item->{version} // '?',
-                    substr($item->{digest} // '', 0, 8), $item->{bytes}));
-            }
-            $self->say_out(sprintf('%s %d unused build(s), freed %d bytes.',
-                $verb, $res->{removed_count}, $res->{freed_bytes}));
+        my ( $all, $target, $json );
+        my $parser = Getopt::Long::Parser->new( config => [qw(no_ignore_case)] );
+        $parser->getoptionsfromarray( \@args, 'all|a' => \$all, 'target|t=s' => \$target, 'json' => \$json ) or die "Invalid options for providers\n";
+        my @list = Exotic->providers( ( $all ? ( all => true ) : () ), ( $target ? ( target => $target ) : () ) );
+        if ($json) {
+            print {$out} json_encode( \@list );
             return 0;
         }
+        for my $p (@list) {
+            my $status = !$p->{supported_on_os} ? 'unsupported-os' : ( $p->{available} ? 'available' : 'unavailable' );
+            my $flags  = join( ', ', ( $p->{system_mutating} ? 'system-mutating' : 'sandbox' ), ( $p->{supports_cross} ? 'cross' : 'host-only' ) );
+            $self->say_out( sprintf( '%-10s %-15s (%s)', $p->{id}, $status, $flags ) );
+        }
+        return 0;
+    }
+
+    method cmd_gc (@args) {
+        my ( $dry_run, $work_only, $keep_latest, $keep_roots, $json );
+        my @lock_files;
+        my $parser = Getopt::Long::Parser->new( config => [qw(no_ignore_case pass_through)] );
+        my $ok     = $parser->getoptionsfromarray(
+            \@args,
+            'dry-run|n'   => \$dry_run,
+            'work'        => \$work_only,
+            'keep-latest' => \$keep_latest,
+            'keep-roots'  => \$keep_roots,
+            'lock=s@'     => \@lock_files,
+            'json'        => \$json
+        );
+        die "Invalid options for gc\n" unless $ok;
+        my $store = Exotic->resolver->store;
+        if ($work_only) {
+            my $cleaned = $dry_run ? ( -d $store->work_root ) : $store->prune_work;
+            if ($json) {
+                print {$out} json_encode( { work_cleaned => ( $cleaned ? true : false ), dry_run => ( $dry_run ? true : false ) } );
+            }
+            else {
+                $self->say_out( $cleaned ? ( $dry_run ? 'Would clean .work directory.' : 'Cleaned .work directory.' ) : 'Nothing to clean.' );
+            }
+            return 0;
+        }
+        my @extra_roots;
+        for my $lf (@lock_files) {
+            push @extra_roots, Exotic::Lockfile->read_file($lf)->digests;
+        }
+        my $res = $store->gc(
+            dry_run             => ( $dry_run     // false ),
+            keep_latest         => ( $keep_latest // false ),
+            extra_roots         => \@extra_roots,
+            ignore_stored_roots => ( @lock_files && !$keep_roots ) ? true : false
+        );
+        if ($json) {
+            print {$out} json_encode($res);
+            return 0;
+        }
+        my $verb = $res->{dry_run} ? 'Would remove' : 'Removed';
+        for my $item ( $res->{removed}->@* ) {
+            $self->say_out(
+                sprintf(
+                    '%s %s@%s (%s, %d bytes)',
+                    $verb, $item->{name},
+                    $item->{version} // '?',
+                    substr( $item->{digest} // '', 0, 8 ),
+                    $item->{bytes}
+                )
+            );
+        }
+        $self->say_out( sprintf( '%s %d unused build(s), freed %d bytes.', $verb, $res->{removed_count}, $res->{freed_bytes} ) );
+        return 0;
+    }
+
     method cmd_remove (@args) {
         my $all    = false;
         my $parser = Getopt::Long::Parser->new( config => [qw(no_ignore_case)] );
@@ -405,133 +382,119 @@ USAGE
         }
         return 0;
     }
+
     method cmd_lock (@args) {
-            my ($file, $merge) = ('exotic.lock', false);
-            my $parser = Getopt::Long::Parser->new(config => [qw(no_ignore_case pass_through)]);
-            my $ok = $parser->getoptionsfromarray(\@args,
-                'file|f=s' => \$file,
-                'merge'    => \$merge,
-            );
-            die "Invalid options for lock\n" unless $ok;
-    #
-            my %parsed    = parse_spec_opts(\@args);
-            my $spec_opts = $parsed{spec_opts};
-            my $json      = $parsed{flags}{json};
-    #
-            if (!@args && -f $file) {
-                my $prev = Exotic::Lockfile->read_file($file);
-                @args = map { $_->{spec} } $prev->requests;
-            }
-            die "Usage: exotic lock [--file exotic.lock] [--merge] [--target ...] <spec>...\n" unless @args;
-    #
-            my $lock = Exotic->lock(\@args, $spec_opts->%*, file => $file, merge => $merge);
-            if ($json) {
-                print {$out} $lock->to_json;
-            }
-            else {
-                $self->say_out(sprintf('Wrote %s (%d locked package(s)).',
-                    $file, scalar($lock->entries)));
-            }
+        my ( $file, $merge ) = ( 'exotic.lock', false );
+        my $parser = Getopt::Long::Parser->new( config => [qw(no_ignore_case pass_through)] );
+        my $ok     = $parser->getoptionsfromarray( \@args, 'file|f=s' => \$file, 'merge' => \$merge );
+        die "Invalid options for lock\n" unless $ok;
+        #
+        my %parsed    = parse_spec_opts( \@args );
+        my $spec_opts = $parsed{spec_opts};
+        my $json      = $parsed{flags}{json};
+        #
+        if ( !@args && -f $file ) {
+            my $prev = Exotic::Lockfile->read_file($file);
+            @args = map { $_->{spec} } $prev->requests;
+        }
+        die "Usage: exotic lock [--file exotic.lock] [--merge] [--target ...] <spec>...\n" unless @args;
+        #
+        my $lock = Exotic->lock( \@args, $spec_opts->%*, file => $file, merge => $merge );
+        if ($json) {
+            print {$out} $lock->to_json;
+        }
+        else {
+            $self->say_out( sprintf( 'Wrote %s (%d locked package(s)).', $file, scalar( $lock->entries ) ) );
+        }
+        return 0;
+    }
+    my sub default_shell_type () {
+        if ( defined $ENV{SHELL} && $ENV{SHELL} ne '' ) {
+            return 'fish' if $ENV{SHELL} =~ /fish(?:\.exe)?\z/i;
+            return 'sh';
+        }
+        return $^O eq 'MSWin32' ? 'pwsh' : 'sh';
+    }
+    my sub format_env_line ( $shell, $key, $val ) {
+        my $v = $val // '';
+        if ( $shell eq 'sh' || $shell eq 'bash' || $shell eq 'zsh' ) {
+            ( my $esc = $v ) =~ s/'/'\\''/g;
+            return "export $key='$esc';";
+        }
+        if ( $shell eq 'fish' ) {
+            ( my $esc = $v ) =~ s/([\\'])/\\$1/g;
+            return "set -gx $key '$esc';";
+        }
+        if ( $shell eq 'pwsh' || $shell eq 'powershell' ) {
+            ( my $esc = $v ) =~ s/'/''/g;
+            return "\$env:$key = '$esc'";
+        }
+        if ( $shell eq 'cmd' ) {
+            return qq{set "$key=$v"};
+        }
+        die "Unsupported shell '$shell' (expected sh, bash, zsh, fish, pwsh, powershell, or cmd)\n";
+    }
+
+    method cmd_env (@args) {
+        my ( $shell, $all_vars );
+        my $pre = Getopt::Long::Parser->new( config => [qw(no_ignore_case pass_through)] );
+        $pre->getoptionsfromarray( \@args, 'shell|s=s' => \$shell, 'all|a' => \$all_vars ) or die "Invalid options for env\n";
+        my %parsed    = parse_spec_opts( \@args );
+        my $spec_opts = $parsed{spec_opts};
+        my $json      = $parsed{flags}{json};
+        for my $leftover (@args) {
+            die "Unknown option '$leftover' for env\n" if $leftover =~ /\A-/;
+        }
+        die "Usage: exotic env [--shell sh|fish|pwsh|cmd] [--json] [options] <spec>...\n" unless @args;
+        my ( undef, $merged, $delta ) = Exotic->env_for( \@args, $spec_opts->%* );
+        my $chosen = $all_vars ? $merged : $delta;
+        if ($json) {
+            print {$out} json_encode($chosen);
             return 0;
         }
+        my $sh = lc( $shell // default_shell_type() );
+        for my $k ( sort keys $chosen->%* ) {
+            $self->say_out( format_env_line( $sh, $k, $chosen->{$k} ) );
+        }
+        return 0;
+    }
 
-        my sub default_shell_type () {
-                if (defined $ENV{SHELL} && $ENV{SHELL} ne '') {
-                    return 'fish' if $ENV{SHELL} =~ /fish(?:\.exe)?\z/i;
-                    return 'sh';
-                }
-                return $^O eq 'MSWin32' ? 'pwsh' : 'sh';
+    method cmd_exec (@args) {
+        my $sep_idx;
+        for my $i ( 0 .. $#args ) {
+            if ( $args[$i] eq '--' ) {
+                $sep_idx = $i;
+                last;
             }
+        }
+        die "Usage: exotic exec [options] <spec>... -- <command> [args...]\n" unless defined $sep_idx;
+        my @left = @args[ 0 .. $sep_idx - 1 ];
+        my @cmd  = @args[ $sep_idx + 1 .. $#args ];
+        die "Usage: exotic exec [options] <spec>... -- <command> [args...]\n" unless @left && @cmd;
+        my %parsed    = parse_spec_opts( \@left );
+        my $spec_opts = $parsed{spec_opts};
+        for my $leftover (@left) {
+            die "Unknown option '$leftover' for exec\n" if $leftover =~ /\A-/;
+        }
+        die "Usage: exotic exec [options] <spec>... -- <command> [args...]\n" unless @left;
+        my ( $combined, $merged ) = Exotic->env_for( \@left, $spec_opts->%* );
 
-            my sub format_env_line ($shell, $key, $val) {
-                my $v = $val // '';
-                if ($shell eq 'sh' || $shell eq 'bash' || $shell eq 'zsh') {
-                    (my $esc = $v) =~ s/'/'\\''/g;
-                    return "export $key='$esc';";
-                }
-                if ($shell eq 'fish') {
-                    (my $esc = $v) =~ s/([\\'])/\\$1/g;
-                    return "set -gx $key '$esc';";
-                }
-                if ($shell eq 'pwsh' || $shell eq 'powershell') {
-                    (my $esc = $v) =~ s/'/''/g;
-                    return "\$env:$key = '$esc'";
-                }
-                if ($shell eq 'cmd') {
-                    return qq{set "$key=$v"};
-                }
-                die "Unsupported shell '$shell' (expected sh, bash, zsh, fish, pwsh, powershell, or cmd)\n";
-            }
+        # Shorthand: `exotic exec ninja -- --version` runs `ninja --version`
+        if ( $cmd[0] =~ /\A-/ && @left == 1 ) {
+            unshift @cmd, $combined->name;
+        }
+        local %ENV = $merged->%*;
+        my $rc = system(@cmd);
+        if ( $rc == -1 ) {
+            $self->say_err("Failed to execute '$cmd[0]': $!");
+            return 1;
+        }
+        if ( $rc & 127 ) {
+            return 128 + ( $rc & 127 );
+        }
+        return $rc >> 8;
+    }
 
-            method cmd_env (@args) {
-                my ($shell, $all_vars);
-                my $pre = Getopt::Long::Parser->new(config => [qw(no_ignore_case pass_through)]);
-                $pre->getoptionsfromarray(\@args,
-                    'shell|s=s' => \$shell,
-                    'all|a'     => \$all_vars,
-                ) or die "Invalid options for env\n";
-
-                my %parsed    = parse_spec_opts(\@args);
-                my $spec_opts = $parsed{spec_opts};
-                my $json      = $parsed{flags}{json};
-
-                for my $leftover (@args) {
-                    die "Unknown option '$leftover' for env\n" if $leftover =~ /\A-/;
-                }
-                die "Usage: exotic env [--shell sh|fish|pwsh|cmd] [--json] [options] <spec>...\n" unless @args;
-
-                my (undef, $merged, $delta) = Exotic->env_for(\@args, $spec_opts->%*);
-                my $chosen = $all_vars ? $merged : $delta;
-
-                if ($json) {
-                    print {$out} json_encode($chosen);
-                    return 0;
-                }
-
-                my $sh = lc($shell // default_shell_type());
-                for my $k (sort keys $chosen->%*) {
-                    $self->say_out(format_env_line($sh, $k, $chosen->{$k}));
-                }
-                return 0;
-            }
-
-            method cmd_exec (@args) {
-                my $sep_idx;
-                for my $i (0 .. $#args) {
-                    if ($args[$i] eq '--') {
-                        $sep_idx = $i;
-                        last;
-                    }
-                }
-                die "Usage: exotic exec [options] <spec>... -- <command> [args...]\n"
-                    unless defined $sep_idx;
-
-                my @left = @args[0 .. $sep_idx - 1];
-                my @cmd  = @args[$sep_idx + 1 .. $#args];
-                die "Usage: exotic exec [options] <spec>... -- <command> [args...]\n"
-                    unless @left && @cmd;
-
-                my %parsed    = parse_spec_opts(\@left);
-                my $spec_opts = $parsed{spec_opts};
-
-                for my $leftover (@left) {
-                    die "Unknown option '$leftover' for exec\n" if $leftover =~ /\A-/;
-                }
-                die "Usage: exotic exec [options] <spec>... -- <command> [args...]\n" unless @left;
-
-                my (undef, $merged) = Exotic->env_for(\@left, $spec_opts->%*);
-
-                local %ENV = $merged->%*;
-                my $rc = system(@cmd);
-                if ($rc == -1) {
-                    $self->say_err("Failed to execute '$cmd[0]': $!");
-                    return 1;
-                }
-                if ($rc & 127) {
-                    return 128 + ($rc & 127);
-                }
-                return $rc >> 8;
-            }
     method run (@argv) {
         try {
             my $cmd = shift @argv;
@@ -541,20 +504,20 @@ USAGE
             }
             #
             my %dispatch = (
-            info      => 'cmd_info',
-                                install   => 'cmd_install',
-                                test      => 'cmd_test',
-                                exec      => 'cmd_exec',
-                                env       => 'cmd_env',
-                                list      => 'cmd_list',
-                                search    => 'cmd_search',
-                                update    => 'cmd_update',
-                                repo      => 'cmd_repo',
-                                lock      => 'cmd_lock',
-                                providers => 'cmd_providers',
-                                gc        => 'cmd_gc',
-                                remove    => 'cmd_remove',
-                                rm        => 'cmd_remove',
+                info      => 'cmd_info',
+                install   => 'cmd_install',
+                test      => 'cmd_test',
+                exec      => 'cmd_exec',
+                env       => 'cmd_env',
+                list      => 'cmd_list',
+                search    => 'cmd_search',
+                update    => 'cmd_update',
+                repo      => 'cmd_repo',
+                lock      => 'cmd_lock',
+                providers => 'cmd_providers',
+                gc        => 'cmd_gc',
+                remove    => 'cmd_remove',
+                rm        => 'cmd_remove'
             );
             #
             my $m = $dispatch{$cmd} // die "Unknown command '$cmd'. Run 'exotic help'.\n";
@@ -566,6 +529,4 @@ USAGE
             return 1;
         };
     }
-
-
 }

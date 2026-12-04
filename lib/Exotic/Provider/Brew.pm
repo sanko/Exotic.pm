@@ -7,8 +7,8 @@ class Exotic::Provider::Brew : isa(Exotic::Provider) {
     #
     method id ()                 {'brew'}
     method is_system_mutating () {true}
-method supported_oses () { qw(darwin linux) }
-    method available ()          {return false unless $self->supports_os; defined $self->find_bin('brew') }
+    method supported_oses ()     {qw(darwin linux)}
+    method available ()          { return false unless $self->supports_os; defined $self->find_bin('brew') }
 
     method info ( $spec, %opts ) {
         my $brew = $self->find_bin('brew') // return undef;

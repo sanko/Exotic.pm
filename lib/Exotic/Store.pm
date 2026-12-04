@@ -359,7 +359,12 @@ class Exotic::Store {
         make_path($work_base) unless -d $work_base;
         $BUILD_SEQ++;
         my $stage_dir = File::Spec->catdir( $work_base, "stage-$$-$BUILD_SEQ" );
+        my $trash     = File::Spec->catdir( $work_base, "trash-$$-$BUILD_SEQ" );
         make_path($stage_dir);
+
+        if ( -e $final_slot ) {
+            rename $final_slot, $trash or die "Failed to move old slot '$final_slot' out of the way: $!\n";
+        }
         my $receipt;
         try {
             my $built  = $builder->( $stage_dir, $final_slot );
@@ -379,23 +384,14 @@ class Exotic::Store {
             $receipt->write_file( $self->receipt_path($stage_dir) );
             my $parent = File::Spec->catdir( $root, sanitize_segment( $name, 'package name' ), sanitize_segment( $version, 'version' ) );
             make_path($parent) unless -d $parent;
-
-            if ( -e $final_slot ) {
-                my $trash = File::Spec->catdir( $work_base, "trash-$$-$BUILD_SEQ" );
-                rename $final_slot, $trash or die "Failed to move old slot '$final_slot' out of the way: $!\n";
-                if ( !rename( $stage_dir, $final_slot ) ) {
-                    my $err = $!;
-                    rename $trash, $final_slot;
-                    die "Failed to commit '$stage_dir' to '$final_slot': $err\n";
-                }
-                remove_tree($trash);
-            }
-            else {
-                rename $stage_dir, $final_slot or die "Failed to commit '$stage_dir' to '$final_slot': $!\n";
-            }
+            remove_tree($final_slot) if -e $final_slot;
+            rename $stage_dir, $final_slot or die "Failed to commit '$stage_dir' to '$final_slot': $!\n";
+            remove_tree($trash) if -e $trash;
         }
         catch ($err) {
-            remove_tree($stage_dir) if -d $stage_dir;
+            remove_tree($stage_dir)  if -d $stage_dir;
+            remove_tree($final_slot) if -d $final_slot;
+            rename $trash, $final_slot if -e $trash;
             die $err;
         }
         $self->add_root($receipt) if $pin;

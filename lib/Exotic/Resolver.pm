@@ -17,22 +17,24 @@ class Exotic::Resolver {
     use Exotic::Version  ();
     #
     my %PROVIDER_CLASSES = (
-          xrepo      => 'Exotic::Provider::Xrepo',
-          vcpkg      => 'Exotic::Provider::Vcpkg',
-          apt        => 'Exotic::Provider::Apt',
-          brew       => 'Exotic::Provider::Brew',
-          conda      => 'Exotic::Provider::Conda',
-          micromamba => 'Exotic::Provider::Conda',
-          mamba      => 'Exotic::Provider::Conda',
-          conan      => 'Exotic::Provider::Conan',
-          scoop      => 'Exotic::Provider::Scoop',github => 'Exotic::Provider::Github',
-          cmake => 'Exotic::Provider::CmakeFind',
-          alien => 'Exotic::Provider::Alien',pacman => 'Exotic::Provider::Pacman',
-          dnf    => 'Exotic::Provider::Dnf',
-          yum    => 'Exotic::Provider::Dnf',
-          apk    => 'Exotic::Provider::Apk',
-          zypper => 'Exotic::Provider::Zypper',
-      );
+        xrepo      => 'Exotic::Provider::Xrepo',
+        vcpkg      => 'Exotic::Provider::Vcpkg',
+        apt        => 'Exotic::Provider::Apt',
+        brew       => 'Exotic::Provider::Brew',
+        conda      => 'Exotic::Provider::Conda',
+        micromamba => 'Exotic::Provider::Conda',
+        mamba      => 'Exotic::Provider::Conda',
+        conan      => 'Exotic::Provider::Conan',
+        scoop      => 'Exotic::Provider::Scoop',
+        github     => 'Exotic::Provider::Github',
+        cmake      => 'Exotic::Provider::CmakeFind',
+        alien      => 'Exotic::Provider::Alien',
+        pacman     => 'Exotic::Provider::Pacman',
+        dnf        => 'Exotic::Provider::Dnf',
+        yum        => 'Exotic::Provider::Dnf',
+        apk        => 'Exotic::Provider::Apk',
+        zypper     => 'Exotic::Provider::Zypper'
+    );
     #
     field $store             : param : reader = undef;
     field $repo              : param : reader = undef;
@@ -162,48 +164,50 @@ class Exotic::Resolver {
         #
         return @candidates;
     }
+
     method known_providers () {
-            return qw(recipe xrepo vcpkg conda conan scoop github cmake alien apt brew pacman dnf apk zypper);
-        }
+        return qw(recipe xrepo vcpkg conda conan scoop github cmake alien apt brew pacman dnf apk zypper);
+    }
 
-        method list_providers (%opts) {
-            my $host_abi  = $opts{host_abi} // Exotic::Store->detect_abi;
-            my $target_os = $opts{os} // (defined $opts{target} ? Exotic::Store->parse_target($opts{target})->{os} : $host_abi->{os});
-            my $show_all  = $opts{all} // false;
-
-            my @out;
-            for my $id ($self->known_providers) {
-                if ($id eq 'recipe') {
-                    push @out, {
-                        id              => 'recipe',
-                        available       => true,
-                        supported_on_os => true,
-                        supported_oses  => [],
-                        system_mutating => false,
-                        supports_cross  => true,
+    method list_providers (%opts) {
+        my $host_abi  = $opts{host_abi} // Exotic::Store->detect_abi;
+        my $target_os = $opts{os}       // ( defined $opts{target} ? Exotic::Store->parse_target( $opts{target} )->{os} : $host_abi->{os} );
+        my $show_all  = $opts{all}      // false;
+        my @out;
+        for my $id ( $self->known_providers ) {
+            if ( $id eq 'recipe' ) {
+                push @out,
+                    {
+                    id              => 'recipe',
+                    available       => true,
+                    supported_on_os => true,
+                    supported_oses  => [],
+                    system_mutating => false,
+                    supports_cross  => true
                     };
-                    next;
-                }
-
-                my $p;
-                my $ok = true;
-                try { $p = $self->get_provider($id) } catch ($e) { $ok = false };
-                next unless $ok && defined $p;
-
-                my $os_ok = $p->supports_os($target_os);
-                next if !$show_all && !$os_ok;
-
-                push @out, {
-                    id              => $p->id,
-                    available       => ($os_ok && $p->available) ? true : false,
-                    supported_on_os => $os_ok ? true : false,
-                    supported_oses  => [ $p->supported_oses ],
-                    system_mutating => $p->is_system_mutating ? true : false,
-                    supports_cross  => $p->supports_cross     ? true : false,
-                };
+                next;
             }
-            return @out;
+            my $p;
+            my $ok = true;
+            try { $p = $self->get_provider($id) } catch ($e) {
+                $ok = false
+            };
+            next unless $ok && defined $p;
+            my $os_ok = $p->supports_os($target_os);
+            next if !$show_all && !$os_ok;
+            push @out,
+                {
+                id              => $p->id,
+                available       => ( $os_ok && $p->available ) ? true : false,
+                supported_on_os => $os_ok                      ? true : false,
+                supported_oses  => [ $p->supported_oses ],
+                system_mutating => $p->is_system_mutating ? true : false,
+                supports_cross  => $p->supports_cross     ? true : false
+                };
         }
+        return @out;
+    }
+
     method get_provider ($id) {
         my $key = lc($id);
         return $providers->{$key} if exists $providers->{$key};
@@ -493,123 +497,115 @@ class Exotic::Resolver {
         die "Recipe '" . $spec->name . "' not found\n"                      if ( $prov_id // '' ) eq 'recipe';
         return $self->_resolve_sandbox_fallback( $spec, $abi, $host_abi, %opts );
     }
-    method plan ($target, %opts) {
-            my $spec     = to_spec($target, %opts);
-            my $host_abi = $opts{host_abi} // Exotic::Store->detect_abi;
-            my $abi      = resolve_target_abi(%opts);
-            my $prov_id  = $spec->provider;
-    #
-            my $is_dist     = ($prov_id // '') eq 'dist';
-            my $root_recipe = $is_dist
-                ? $repo->load_from_dirs($spec->name, $self->_resolve_dist_dirs(%opts))
-                : $repo->load($spec->name);
-    #
-            if (!$root_recipe && ($prov_id // '') ne 'recipe' && !$is_dist) {
-                my $r = $self->probe_satisfied($spec, $abi, %opts);
-                if ($r) {
-                    return (
-                        request => { spec => $spec->to_string, target => $abi->{os} . '-' . $abi->{arch} . '-' . $abi->{crt} . '-' . $abi->{linkage} },
-                        entries => [
-                            {
-                                name         => $r->name,
-                                version      => $r->version,
-                                kind         => $r->kind,
-                                provider     => $r->provider,
-                                source       => $r->source,
-                                abi          => $abi,
-                                abi_key      => $r->abi_key // $store->abi_key($abi, $r->kind),
-                                digest       => $r->digest,
-                                recipe_hash  => $r->recipe_hash,
-                                options      => $r->options,
-                                dependencies => [ $r->dependencies ],
-                                tools        => [],
-                                is_root      => true,
-                            }
-                        ],
-                    );
-                }
-                die "Cannot plan '" . $spec->to_string . "': no matching recipe or installed artifact\n";
-            }
-    #
-            die "Bundled dist recipe '" . $spec->name . "' not found in dist\n" if $is_dist && !$root_recipe;
-            die "Recipe '" . $spec->name . "' not found\n" unless $root_recipe;
-    #
-            my ($topo, $specs, $res_map) = $self->_plan_recipe_dag($spec, $abi, $host_abi, %opts);
-            my %digest_by_name;
-            my @entries;
-    #
-            for my $pkg_name (@$topo) {
-                my $pspec   = $specs->{$pkg_name};
-                my $p_id    = $pspec->provider // '';
-                my $is_root = ($pkg_name eq $spec->name);
-    #
-                if (!($is_root && $opts{force}) && $p_id ne 'recipe' && $p_id ne 'dist') {
-                    if (my $hit = $self->probe_satisfied($pspec, $abi, %opts)) {
-                        $digest_by_name{$pkg_name} = $hit->digest
-                            // ($hit->name . '@' . ($hit->version // 'unknown'));
-                        push @entries, {
-                            name         => $hit->name,
-                            version      => $hit->version,
-                            kind         => $hit->kind,
-                            provider     => $hit->provider,
-                            source       => $hit->source,
+
+    method plan ( $target, %opts ) {
+        my $spec     = to_spec( $target, %opts );
+        my $host_abi = $opts{host_abi} // Exotic::Store->detect_abi;
+        my $abi      = resolve_target_abi(%opts);
+        my $prov_id  = $spec->provider;
+        #
+        my $is_dist     = ( $prov_id // '' ) eq 'dist';
+        my $root_recipe = $is_dist ? $repo->load_from_dirs( $spec->name, $self->_resolve_dist_dirs(%opts) ) : $repo->load( $spec->name );
+        #
+        if ( !$root_recipe && ( $prov_id // '' ) ne 'recipe' && !$is_dist ) {
+            my $r = $self->probe_satisfied( $spec, $abi, %opts );
+            if ($r) {
+                return (
+                    request => { spec => $spec->to_string, target => $abi->{os} . '-' . $abi->{arch} . '-' . $abi->{crt} . '-' . $abi->{linkage} },
+                    entries => [
+                        {   name         => $r->name,
+                            version      => $r->version,
+                            kind         => $r->kind,
+                            provider     => $r->provider,
+                            source       => $r->source,
                             abi          => $abi,
-                            abi_key      => $hit->abi_key // $store->abi_key($abi, $hit->kind),
-                            digest       => $hit->digest,
-                            recipe_hash  => $hit->recipe_hash,
-                            options      => $hit->options,
-                            dependencies => [ $hit->dependencies ],
+                            abi_key      => $r->abi_key // $store->abi_key( $abi, $r->kind ),
+                            digest       => $r->digest,
+                            recipe_hash  => $r->recipe_hash,
+                            options      => $r->options,
+                            dependencies => [ $r->dependencies ],
                             tools        => [],
-                            is_root      => $is_root ? true : false,
-                        };
-                        next;
-                    }
-                }
-    #
-                my $res = $res_map->{$pkg_name}
-                    // die "Cannot plan non-recipe dependency '$pkg_name' for '" . $spec->to_string . "'\n";
-                my $rec = $res->recipe;
-    #
-                my @dep_digests = map { $digest_by_name{ $_->name } } $res->requires;
-                my $digest      = $store->compute_digest(
-                    name         => $rec->name,
-                    version      => $res->version,
-                    kind         => $rec->kind,
-                    recipe_hash  => $rec->recipe_hash,
-                    abi          => $res->abi,
-                    options      => $res->options,
-                    dependencies => \@dep_digests,
+                            is_root      => true
+                        }
+                    ]
                 );
-                $digest_by_name{$pkg_name} = $digest;
-    #
-                my $src = $res->source // {};
-                push @entries, {
-                    name          => $rec->name,
-                    version       => $res->version,
-                    kind          => $rec->kind,
-                    provider      => ($p_id eq 'dist' ? 'dist' : 'recipe'),
-                    source        => 'sandbox',
-                    abi           => $res->abi,
-                    abi_key       => $store->abi_key($res->abi, $rec->kind),
-                    digest        => $digest,
-                    recipe_hash   => $rec->recipe_hash,
-                    source_url    => $src->{url},
-                    source_sha256 => $src->{sha256},
-                    options       => $res->options,
-                    dependencies  => \@dep_digests,
-                    tools         => [ map { $_->to_string } $res->requires_tool ],
-                    is_root       => $is_root ? true : false,
-                };
             }
-    #
-            return (
-                request => {
-                    spec   => $spec->to_string,
-                    target => "$abi->{os}-$abi->{arch}-$abi->{crt}-$abi->{linkage}",
-                },
-                entries => \@entries,
-            );
+            die "Cannot plan '" . $spec->to_string . "': no matching recipe or installed artifact\n";
         }
+        #
+        die "Bundled dist recipe '" . $spec->name . "' not found in dist\n" if $is_dist && !$root_recipe;
+        die "Recipe '" . $spec->name . "' not found\n" unless $root_recipe;
+        #
+        my ( $topo, $specs, $res_map ) = $self->_plan_recipe_dag( $spec, $abi, $host_abi, %opts );
+        my %digest_by_name;
+        my @entries;
+        #
+        for my $pkg_name (@$topo) {
+            my $pspec   = $specs->{$pkg_name};
+            my $p_id    = $pspec->provider // '';
+            my $is_root = ( $pkg_name eq $spec->name );
+            #
+            if ( !( $is_root && $opts{force} ) && $p_id ne 'recipe' && $p_id ne 'dist' ) {
+                if ( my $hit = $self->probe_satisfied( $pspec, $abi, %opts ) ) {
+                    $digest_by_name{$pkg_name} = $hit->digest // ( $hit->name . '@' . ( $hit->version // 'unknown' ) );
+                    push @entries,
+                        {
+                        name         => $hit->name,
+                        version      => $hit->version,
+                        kind         => $hit->kind,
+                        provider     => $hit->provider,
+                        source       => $hit->source,
+                        abi          => $abi,
+                        abi_key      => $hit->abi_key // $store->abi_key( $abi, $hit->kind ),
+                        digest       => $hit->digest,
+                        recipe_hash  => $hit->recipe_hash,
+                        options      => $hit->options,
+                        dependencies => [ $hit->dependencies ],
+                        tools        => [],
+                        is_root      => $is_root ? true : false
+                        };
+                    next;
+                }
+            }
+            #
+            my $res = $res_map->{$pkg_name} // die "Cannot plan non-recipe dependency '$pkg_name' for '" . $spec->to_string . "'\n";
+            my $rec = $res->recipe;
+            #
+            my @dep_digests = map { $digest_by_name{ $_->name } } $res->requires;
+            my $digest      = $store->compute_digest(
+                name         => $rec->name,
+                version      => $res->version,
+                kind         => $rec->kind,
+                recipe_hash  => $rec->recipe_hash,
+                abi          => $res->abi,
+                options      => $res->options,
+                dependencies => \@dep_digests
+            );
+            $digest_by_name{$pkg_name} = $digest;
+            #
+            my $src = $res->source // {};
+            push @entries,
+                {
+                name          => $rec->name,
+                version       => $res->version,
+                kind          => $rec->kind,
+                provider      => ( $p_id eq 'dist' ? 'dist' : 'recipe' ),
+                source        => 'sandbox',
+                abi           => $res->abi,
+                abi_key       => $store->abi_key( $res->abi, $rec->kind ),
+                digest        => $digest,
+                recipe_hash   => $rec->recipe_hash,
+                source_url    => $src->{url},
+                source_sha256 => $src->{sha256},
+                options       => $res->options,
+                dependencies  => \@dep_digests,
+                tools         => [ map { $_->to_string } $res->requires_tool ],
+                is_root       => $is_root ? true : false
+                };
+        }
+        #
+        return ( request => { spec => $spec->to_string, target => "$abi->{os}-$abi->{arch}-$abi->{crt}-$abi->{linkage}" }, entries => \@entries );
+    }
 
     method _resolve_sandbox_fallback ( $spec, $abi, $host_abi, %opts ) {
         for my $pid ( $sandbox_providers->@* ) {

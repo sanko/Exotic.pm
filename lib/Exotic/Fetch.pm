@@ -15,8 +15,7 @@ class Exotic::Fetch {
     field $http_client  : param = undef;
     field $offline      : param = undef;
     field $os           : param = $^O;
-    field $git_bin :param :reader = undef;
-
+    field $git_bin      : param : reader = undef;
     #
     my sub default_download_dir () {
         if ( defined $ENV{EXOTIC_CACHE} && $ENV{EXOTIC_CACHE} ne '' ) {
@@ -86,9 +85,9 @@ class Exotic::Fetch {
         die "Cannot determine archive format for '$archive'\n";
     }
     ADJUST {
-        $download_dir = File::Spec->canonpath($download_dir // default_download_dir());
-         $offline    //= ($ENV{EXOTIC_OFFLINE} ? true : false);
-         $git_bin    //= find_bin('git', $os);
+        $download_dir = File::Spec->canonpath( $download_dir // default_download_dir() );
+        $offline //= ( $ENV{EXOTIC_OFFLINE} ? true : false );
+        $git_bin //= find_bin( 'git', $os );
     }
 
     method sha256_file ($file) {
@@ -185,95 +184,84 @@ class Exotic::Fetch {
     }
 
     method is_git_url ($url) {
-            return false unless defined $url && $url =~ /\S/;
-            return true  if $url =~ m{\Agit(?:\+[a-z0-9_-]+)?://}i;
-            return true  if $url =~ m{\Agit@[^:]+:.+\.git\z}i;
-            return true  if $url =~ m{\.git\z}i;
-            return false;
+        return false unless defined $url && $url =~ /\S/;
+        return true if $url =~ m{\Agit(?:\+[a-z0-9_-]+)?://}i;
+        return true if $url =~ m{\Agit@[^:]+:.+\.git\z}i;
+        return true if $url =~ m{\.git\z}i;
+        return false;
+    }
+
+    method run_git ( $dir, @args ) {
+        my $bin = $git_bin // die "git binary not found on PATH\n";
+        my @cmd = ( defined $dir ? ( $bin, '-C', $dir, @args ) : ( $bin, @args ) );
+        my $rc  = system(@cmd);
+        die "git command failed (exit " . ( $rc >> 8 ) . "): @cmd\n" unless $rc == 0;
+        return true;
+    }
+
+    method capture_git ( $dir, @args ) {
+        my $bin = $git_bin // return ( '', -1 );
+        my @cmd = ( defined $dir ? ( $bin, '-C', $dir, @args ) : ( $bin, @args ) );
+        open my $old_err, '>&', \*STDERR;
+        open STDERR,      '>',  File::Spec->devnull;
+        my $ok = open my $fh, '-|', @cmd;
+        open STDERR, '>&', $old_err if $old_err;
+        return ( '', -1 ) unless $ok;
+        local $/;
+        my $out = <$fh> // '';
+        close $fh;
+        return ( trim($out), $? >> 8 );
+    }
+
+    method git_head_commit ($dir) {
+        my ( $out, $rc ) = $self->capture_git( $dir, 'rev-parse', 'HEAD' );
+        return $rc == 0 && $out =~ /\A[0-9a-f]{40}\z/i ? $out : undef;
+    }
+
+    method checkout_git ( $url, $dest_dir, %opts ) {
+        die "Git URL must be non-empty\n"               unless defined $url      && $url      =~ /\S/;
+        die "Destination directory must be non-empty\n" unless defined $dest_dir && $dest_dir =~ /\S/;
+        my $is_local = ( $url =~ m{\Afile://}i || -d $url );
+        die "Cannot clone remote git repository '$url' in offline mode\n" if $offline && !$is_local;
+        my $clean_url = $url;
+        $clean_url =~ s{\Agit\+([a-z0-9_-]+://.+)}{$1}i;
+
+        # Keep file:// URIs (or convert local directories to file://) so git honors --depth on local repos
+        if ( $clean_url !~ m{://} && -d $clean_url ) {
+            ( my $p = File::Spec->rel2abs($clean_url) ) =~ s{\\}{/}g;
+            $clean_url = $p =~ m{\A/} ? "file://$p" : "file:///$p";
         }
+        my $ref        = $opts{ref}        // $opts{commit} // $opts{tag} // $opts{branch};
+        my $depth      = $opts{depth}      // 1;
+        my $submodules = $opts{submodules} // true;
+        make_path($dest_dir) unless -d $dest_dir;
+        my @base_clone = ( $git_bin, '-c', 'advice.detachedHead=false', 'clone', '--quiet', '--depth', $depth );
+        my $cloned     = false;
+        if ( defined $ref && $ref ne '' ) {
 
-      method run_git ($dir, @args) {
-          my $bin = $git_bin // die "git binary not found on PATH\n";
-          my @cmd = (defined $dir ? ($bin, '-C', $dir, @args) : ($bin, @args));
-          my $rc  = system(@cmd);
-          die "git command failed (exit " . ($rc >> 8) . "): @cmd\n" unless $rc == 0;
-          return true;
-      }
+            # Try shallow clone targeting branch/tag directly
+            my @clone = ( @base_clone, '--branch', $ref, $clean_url, $dest_dir );
+            $cloned = ( system(@clone) == 0 );
+            if ( !$cloned ) {
 
-      method capture_git ($dir, @args) {
-          my $bin = $git_bin // return ('', -1);
-          my @cmd = (defined $dir ? ($bin, '-C', $dir, @args) : ($bin, @args));
-          open my $old_err, '>&', \*STDERR;
-          open STDERR, '>', File::Spec->devnull;
-          my $ok = open my $fh, '-|', @cmd;
-          open STDERR, '>&', $old_err if $old_err;
-          return ('', -1) unless $ok;
-          local $/;
-          my $out = <$fh> // '';
-          close $fh;
-          return (trim($out), $? >> 8);
-      }
+                # Fall back to init + fetch for commit SHAs
+                $self->run_git( $dest_dir, 'init',   '--quiet' );
+                $self->run_git( $dest_dir, 'remote', 'add',     'origin',  $clean_url );
+                $self->run_git( $dest_dir, 'fetch',  '--quiet', '--depth', $depth, 'origin', $ref );
+                $self->run_git( $dest_dir, '-c',     'advice.detachedHead=false', 'checkout', '--quiet', 'FETCH_HEAD' );
+                $cloned = true;
+            }
+        }
+        else {
+            $self->run_git( undef, '-c', 'advice.detachedHead=false', 'clone', '--quiet', '--depth', $depth, $clean_url, $dest_dir );
+            $cloned = true;
+        }
+        if ( $submodules && -f File::Spec->catfile( $dest_dir, '.gitmodules' ) ) {
+            $self->run_git( $dest_dir, 'submodule', 'update', '--init', '--recursive', '--depth', $depth );
+        }
+        return $self->git_head_commit($dest_dir);
+    }
 
-      method git_head_commit ($dir) {
-          my ($out, $rc) = $self->capture_git($dir, 'rev-parse', 'HEAD');
-          return $rc == 0 && $out =~ /\A[0-9a-f]{40}\z/i ? $out : undef;
-      }
-
-      method checkout_git ($url, $dest_dir, %opts) {
-              die "Git URL must be non-empty\n" unless defined $url && $url =~ /\S/;
-              die "Destination directory must be non-empty\n" unless defined $dest_dir && $dest_dir =~ /\S/;
-
-              my $is_local = ($url =~ m{\Afile://}i || -d $url);
-              die "Cannot clone remote git repository '$url' in offline mode\n"
-                  if $offline && !$is_local;
-
-              my $clean_url = $url;
-              $clean_url =~ s{\Agit\+([a-z0-9_-]+://.+)}{$1}i;
-
-              # Keep file:// URIs (or convert local directories to file://) so git honors --depth on local repos
-              if ($clean_url !~ m{://} && -d $clean_url) {
-                  (my $p = File::Spec->rel2abs($clean_url)) =~ s{\\}{/}g;
-                  $clean_url = $p =~ m{\A/} ? "file://$p" : "file:///$p";
-              }
-
-              my $ref        = $opts{ref} // $opts{commit} // $opts{tag} // $opts{branch};
-              my $depth      = $opts{depth} // 1;
-              my $submodules = $opts{submodules} // true;
-
-              make_path($dest_dir) unless -d $dest_dir;
-
-              my @base_clone = (
-                  $git_bin,
-                  '-c', 'advice.detachedHead=false',
-                  'clone', '--quiet', '--depth', $depth,
-              );
-
-              my $cloned = false;
-              if (defined $ref && $ref ne '') {
-                  # Try shallow clone targeting branch/tag directly
-                  my @clone = (@base_clone, '--branch', $ref, $clean_url, $dest_dir);
-                  $cloned = (system(@clone) == 0);
-
-                  if (!$cloned) {
-                      # Fall back to init + fetch for commit SHAs
-                      $self->run_git($dest_dir, 'init', '--quiet');
-                      $self->run_git($dest_dir, 'remote', 'add', 'origin', $clean_url);
-                      $self->run_git($dest_dir, 'fetch', '--quiet', '--depth', $depth, 'origin', $ref);
-                      $self->run_git($dest_dir, '-c', 'advice.detachedHead=false', 'checkout', '--quiet', 'FETCH_HEAD');
-                      $cloned = true;
-                  }
-              }
-              else {
-                  $self->run_git(undef, '-c', 'advice.detachedHead=false', 'clone', '--quiet', '--depth', $depth, $clean_url, $dest_dir);
-                  $cloned = true;
-              }
-
-              if ($submodules && -f File::Spec->catfile($dest_dir, '.gitmodules')) {
-                  $self->run_git($dest_dir, 'submodule', 'update', '--init', '--recursive', '--depth', $depth);
-              }
-
-              return $self->git_head_commit($dest_dir);
-          }
     method _extract_tar ( $archive, $dest_dir, $strip ) {
         my $tar = Archive::Tar->new;
         $tar->read($archive) or die "Failed to read tar archive '$archive': " . ( $tar->error // 'unknown error' ) . "\n";

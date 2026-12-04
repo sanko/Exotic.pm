@@ -32,20 +32,110 @@
    "provides" : {
       "Exotic" : {
          "file" : "lib/Exotic.pm",
-         "version" : "v0.1.0"
+         "version" : "v0.0.1"
       },
-      "Exotic::Meta" : {
-         "file" : "lib/Exotic.pm"
+      "Exotic::Build" : {
+         "file" : "lib/Exotic/Build.pm"
+      },
+      "Exotic::Build::Context" : {
+         "file" : "lib/Exotic/Build.pm"
+      },
+      "Exotic::CLI" : {
+         "file" : "lib/Exotic/CLI.pm"
+      },
+      "Exotic::Fetch" : {
+         "file" : "lib/Exotic/Fetch.pm"
+      },
+      "Exotic::Lockfile" : {
+         "file" : "lib/Exotic/Lockfile.pm"
+      },
+      "Exotic::Probe" : {
+         "file" : "lib/Exotic/Probe.pm"
+      },
+      "Exotic::Provider" : {
+         "file" : "lib/Exotic/Provider.pm"
+      },
+      "Exotic::Provider::Alien" : {
+         "file" : "lib/Exotic/Provider/Alien.pm"
+      },
+      "Exotic::Provider::Apk" : {
+         "file" : "lib/Exotic/Provider/Apk.pm"
+      },
+      "Exotic::Provider::Apt" : {
+         "file" : "lib/Exotic/Provider/Apt.pm"
+      },
+      "Exotic::Provider::Brew" : {
+         "file" : "lib/Exotic/Provider/Brew.pm"
+      },
+      "Exotic::Provider::CmakeFind" : {
+         "file" : "lib/Exotic/Provider/CmakeFind.pm"
+      },
+      "Exotic::Provider::Conan" : {
+         "file" : "lib/Exotic/Provider/Conan.pm"
+      },
+      "Exotic::Provider::Conda" : {
+         "file" : "lib/Exotic/Provider/Conda.pm"
+      },
+      "Exotic::Provider::Dnf" : {
+         "file" : "lib/Exotic/Provider/Dnf.pm"
+      },
+      "Exotic::Provider::Github" : {
+         "file" : "lib/Exotic/Provider/Github.pm"
+      },
+      "Exotic::Provider::Pacman" : {
+         "file" : "lib/Exotic/Provider/Pacman.pm"
+      },
+      "Exotic::Provider::Scoop" : {
+         "file" : "lib/Exotic/Provider/Scoop.pm"
+      },
+      "Exotic::Provider::Vcpkg" : {
+         "file" : "lib/Exotic/Provider/Vcpkg.pm"
+      },
+      "Exotic::Provider::Xrepo" : {
+         "file" : "lib/Exotic/Provider/Xrepo.pm"
+      },
+      "Exotic::Provider::Zypper" : {
+         "file" : "lib/Exotic/Provider/Zypper.pm"
+      },
+      "Exotic::Receipt" : {
+         "file" : "lib/Exotic/Receipt.pm"
+      },
+      "Exotic::Recipe" : {
+         "file" : "lib/Exotic/Recipe.pm"
+      },
+      "Exotic::Recipe::Context" : {
+         "file" : "lib/Exotic/Recipe.pm"
+      },
+      "Exotic::Recipe::Resolution" : {
+         "file" : "lib/Exotic/Recipe.pm"
+      },
+      "Exotic::Repo" : {
+         "file" : "lib/Exotic/Repo.pm"
+      },
+      "Exotic::Resolver" : {
+         "file" : "lib/Exotic/Resolver.pm"
+      },
+      "Exotic::Spec" : {
+         "file" : "lib/Exotic/Spec.pm"
+      },
+      "Exotic::Store" : {
+         "file" : "lib/Exotic/Store.pm"
+      },
+      "Exotic::Version" : {
+         "file" : "lib/Exotic/Version.pm"
+      },
+      "Exotic::Version::Constraint" : {
+         "file" : "lib/Exotic/Version.pm"
       }
    },
-   "release_status" : "stable",
+   "release_status" : "testing",
    "resources" : {
       "license" : [
          "http://www.perlfoundation.org/artistic_license_2_0"
       ],
       "repository" : {}
    },
-   "version" : "v0.1.0",
+   "version" : "v0.0.1",
    "x_custom_builder" : 0,
    "x_ignore" : [
       ".tidyallrc",

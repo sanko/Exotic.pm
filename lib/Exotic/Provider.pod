@@ -71,10 +71,9 @@ provided. C<capture> silences C<STDERR>.
 
     my $ok = $provider->supports_os('linux');
 
-C<bin_path> optionally overrides executable lookup on C<PATH> (useful for
-custom paths or testing). C<supported_oses> returns the list of normalized OS
-names supported by the provider (empty means all OSes), and C<supports_os>
-checks compatibility against a target or host OS.
+C<bin_path> optionally overrides executable lookup on C<PATH> (useful for custom paths or testing). C<supported_oses>
+returns the list of normalized OS names supported by the provider (empty means all OSes), and C<supports_os> checks
+compatibility against a target or host OS.
 
 =head1 SEE ALSO
 

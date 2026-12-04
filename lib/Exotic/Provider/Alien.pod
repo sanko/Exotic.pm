@@ -18,11 +18,10 @@ Exotic::Provider::Alien - Read-only bridge to installed CPAN Alien::* modules (a
 
 =head1 DESCRIPTION
 
-B<Exotic::Provider::Alien> bridges Perl's L<Alien::Base> ecosystem into Exotic
-as a read-only discovery backend. An existing CPAN installation of
-C<Alien::zlib>, C<Alien::SDL2>, C<Alien::cmake3>, etc. can be queried directly
-via C<alien::zlib>, C<alien::SDL2>, or C<alien::cmake3> and projected as a
-standard L<Exotic::Receipt> for CLI, FFI, or XS consumers.
+B<Exotic::Provider::Alien> bridges Perl's L<Alien::Base> ecosystem into Exotic as a read-only discovery backend. An
+existing CPAN installation of C<Alien::zlib>, C<Alien::SDL2>, C<Alien::cmake3>, etc. can be queried directly via
+C<alien::zlib>, C<alien::SDL2>, or C<alien::cmake3> and projected as a standard L<Exotic::Receipt> for CLI, FFI, or XS
+consumers.
 
 =head1 METHODS
 
@@ -32,11 +31,10 @@ Returns C<'alien'>, C<false> (bound to host Perl's ABI), C<false>, and C<true>.
 
 =head2 info / install
 
-Attempts to load C<Alien::E<lt>nameE<gt>>, verifies any requested version
-constraint against C<< $module->version >>, extracts C<cflags>, C<libs>,
-C<dynamic_libs>, C<bin_dir>, C<install_type>, and C<dist_dir>, and returns an
-L<Exotic::Receipt>. Because C<alien::> is a read-only bridge, C<install>
-returns C<info> or dies if the module is missing.
+Attempts to load C<Alien::E<lt>nameE<gt>>, verifies any requested version constraint against C<< $module->version >>,
+extracts C<cflags>, C<libs>, C<dynamic_libs>, C<bin_dir>, C<install_type>, and C<dist_dir>, and returns an
+L<Exotic::Receipt>. Because C<alien::> is a read-only bridge, C<install> returns C<info> or dies if the module is
+missing.
 
 =head1 SEE ALSO
 

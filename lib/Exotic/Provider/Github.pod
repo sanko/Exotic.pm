@@ -23,25 +23,21 @@ Exotic::Provider::Github - Direct GitHub release asset scoring and binary instal
 
 =head1 DESCRIPTION
 
-B<Exotic::Provider::Github> enables ad-hoc installation of CLI tools and
-prebuilt applications directly from upstream GitHub Releases (e.g.
-C<github::BurntSushi/ripgrep>, C<github::sharkdp/fd>, C<github::cli/cli>)
-without requiring an existing recipe.
+B<Exotic::Provider::Github> enables ad-hoc installation of CLI tools and prebuilt applications directly from upstream
+GitHub Releases (e.g. C<github::BurntSushi/ripgrep>, C<github::sharkdp/fd>, C<github::cli/cli>) without requiring an
+existing recipe.
 
-It evaluates release assets, scores them against the target OS and
-architecture, downloads and verifies the asset via L<Exotic::Fetch>, extracts
-executables, and stages them into L<Exotic::Store>.
+It evaluates release assets, scores them against the target OS and architecture, downloads and verifies the asset via
+L<Exotic::Fetch>, extracts executables, and stages them into L<Exotic::Store>.
 
 =head1 AUTHENTICATION
 
-GitHub API requests pass C<< Authorization: Bearer <token> >> if
-C<$ENV{GITHUB_TOKEN}> or C<$ENV{GH_TOKEN}> is set, bypassing GitHub's
-unauthenticated 60 requests/hour IP rate limit.
+GitHub API requests pass C<< Authorization: Bearer <token> >> if C<$ENV{GITHUB_TOKEN}> or C<$ENV{GH_TOKEN}> is set,
+bypassing GitHub's unauthenticated 60 requests/hour IP rate limit.
 
 =head1 ASSET SCORING ENGINE
 
-B<Exotic::Provider::Github> scores release assets to choose the optimal
-download for the target ABI:
+B<Exotic::Provider::Github> scores release assets to choose the optimal download for the target ABI:
 
 =over 4
 
@@ -84,16 +80,15 @@ Returns an integer score for C<$filename> on C<$abi> (or C<-1> if disqualified).
 
     my $receipt = $gh->info($spec, abi => $abi, %opts);
 
-Queries releases from the GitHub Releases API, finds the latest release
-satisfying the version constraint, selects the top-scoring asset for C<$abi>,
-and returns an L<Exotic::Receipt>.
+Queries releases from the GitHub Releases API, finds the latest release satisfying the version constraint, selects the
+top-scoring asset for C<$abi>, and returns an L<Exotic::Receipt>.
 
 =head2 install
 
     my $receipt = $gh->install($spec, abi => $abi, %opts);
 
-Downloads the selected release asset, extracts and discovers executables, and
-stages them atomically into L<Exotic::Store>.
+Downloads the selected release asset, extracts and discovers executables, and stages them atomically into
+L<Exotic::Store>.
 
 =head1 SEE ALSO
 

@@ -8,17 +8,15 @@ class Exotic::Probe {
     use Exotic::Version ();
     use Exotic::Spec    ();
     use Exotic::Receipt ();
-    use Exotic::Store ();
+    use Exotic::Store   ();
     #
     my sub norm_os ($raw) {
-        return Exotic::Store->detect_abi(os => $raw)->{os};
+        return Exotic::Store->detect_abi( os => $raw )->{os};
     }
-
     my sub norm_arch ($raw) {
         return undef unless defined $raw;
-        return Exotic::Store->detect_abi(arch => $raw)->{arch};
+        return Exotic::Store->detect_abi( arch => $raw )->{arch};
     }
-
     my $HOST_ABI  = Exotic::Store->detect_abi;
     my $HOST_OS   = $HOST_ABI->{os};
     my $HOST_ARCH = $HOST_ABI->{arch};

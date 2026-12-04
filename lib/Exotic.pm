@@ -67,45 +67,40 @@ package Exotic v0.0.1 {
         my $r = $class->ensure( $spec, %opts );
         return $r->xs_args(%opts);
     }
-    sub search ( $class, $pattern = '', %opts ) { $class->resolver->repo->search( $pattern, %opts ) }
-    sub list   ( $class, %filter )              { $class->resolver->store->list(%filter) }
-    sub update ( $class, %opts )                { $class->resolver->repo->update(%opts) }
-    sub providers ($class, %opts) {        $class->resolver->list_providers(%opts)    }
+    sub search    ( $class, $pattern = '', %opts ) { $class->resolver->repo->search( $pattern, %opts ) }
+    sub list      ( $class, %filter )              { $class->resolver->store->list(%filter) }
+    sub update    ( $class, %opts )                { $class->resolver->repo->update(%opts) }
+    sub providers ( $class, %opts )                { $class->resolver->list_providers(%opts) }
 
-    sub lock ($class, $specs, %opts) {
+    sub lock ( $class, $specs, %opts ) {
         my $file     = delete $opts{file} // 'exotic.lock';
-        my $existing = ($opts{merge} && -f $file) ? Exotic::Lockfile->read_file($file) : undef;
-        my $lock     = Exotic::Lockfile->generate(
-            $class->resolver,
-            (ref($specs) eq 'ARRAY' ? $specs : [$specs]),
-            %opts,
-            ($existing ? (existing => $existing) : ()),
-        );
+        my $existing = ( $opts{merge} && -f $file ) ? Exotic::Lockfile->read_file($file) : undef;
+        my $lock     = Exotic::Lockfile->generate( $class->resolver, ( ref($specs) eq 'ARRAY' ? $specs : [$specs] ),
+            %opts, ( $existing ? ( existing => $existing ) : () ) );
         $lock->write_file($file) unless $opts{no_write};
         return $lock;
     }
 
-    sub install_locked ($class, $file = 'exotic.lock', %opts) {
+    sub install_locked ( $class, $file = 'exotic.lock', %opts ) {
         my $lock = Exotic::Lockfile->read_file($file);
-        return $lock->install($class->resolver, %opts);
+        return $lock->install( $class->resolver, %opts );
     }
-    sub env_for ($class, $specs, %opts) {
+
+    sub env_for ( $class, $specs, %opts ) {
         my $base      = delete $opts{base_env} // \%ENV;
         my @spec_list = ref($specs) eq 'ARRAY' ? $specs->@* : ($specs);
         die "env_for requires at least one package spec\n" unless @spec_list;
-
-        my @receipts = map { $class->ensure($_, %opts) } @spec_list;
-        my ($first, @rest) = @receipts;
+        my @receipts = map { $class->ensure( $_, %opts ) } @spec_list;
+        my ( $first, @rest ) = @receipts;
         my $combined = @rest ? $first->combine(@rest) : $first;
         my $merged   = $combined->build_env($base);
-
         my %delta;
-        for my $k (sort keys $merged->%*) {
+
+        for my $k ( sort keys $merged->%* ) {
             next if exists $base->{$k} && defined $base->{$k} && defined $merged->{$k} && $base->{$k} eq $merged->{$k};
             $delta{$k} = $merged->{$k};
         }
-
-        return ($combined, $merged, \%delta);
+        return ( $combined, $merged, \%delta );
     }
 };
 #

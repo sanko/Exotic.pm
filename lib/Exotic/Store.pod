@@ -160,10 +160,9 @@ Manages persistent GC root files under F<< <store_root>/.roots/<digest>.json >>.
         extra_roots         => \@digests_or_receipts,
     );
 
-Runs mark-and-sweep reachability over C<Receipt-E<gt>dependencies> starting
-from C<.roots/> (and any C<extra_roots>), removing unreachable slots and
-empty parent directories. Returns C<{ dry_run, live_count, removed,
-removed_count, work_bytes, freed_bytes }>.
+Runs mark-and-sweep reachability over C<Receipt-E<gt>dependencies> starting from C<.roots/> (and any C<extra_roots>),
+removing unreachable slots and empty parent directories. Returns C<{ dry_run, live_count, removed, removed_count,
+work_bytes, freed_bytes }>.
 
 =head1 SEE ALSO
 

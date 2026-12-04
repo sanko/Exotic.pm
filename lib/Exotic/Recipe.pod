@@ -53,14 +53,12 @@ Set scalar package metadata.
 
 =item C<github $repo>
 
-Sets the GitHub repository (e.g. C<'libsdl-org/SDL'>) and automatically defaults
-C<homepage> to C<https://github.com/$repo> and C<git_url> to
-C<https://github.com/$repo.git>.
+Sets the GitHub repository (e.g. C<'libsdl-org/SDL'>) and automatically defaults C<homepage> to
+C<https://github.com/$repo> and C<git_url> to C<https://github.com/$repo.git>.
 
 =item C<github_release($filename, %opts)>, C<github_archive(%opts)>
 
-Helper functions that return a source hashref configured for GitHub assets or
-source tag archives.
+Helper functions that return a source hashref configured for GitHub assets or source tag archives.
 
 =item C<kind $kind>
 

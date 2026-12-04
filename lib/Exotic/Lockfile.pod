@@ -20,9 +20,9 @@ Exotic::Lockfile - Reproducible exotic.lock generation, strict installs, and GC 
 
 =head1 DESCRIPTION
 
-B<Exotic::Lockfile> serializes resolved dependency DAGs—concrete versions,
-target ABIs, coerced options, C<recipe_hash> values, source URLs/checksums,
-and Merkle store digests—into F<exotic.lock> using canonical L<JSON::PP>.
+B<Exotic::Lockfile> serializes resolved dependency DAGs—concrete versions, target ABIs, coerced options,
+C<recipe_hash> values, source URLs/checksums, and Merkle store digests—into F<exotic.lock> using canonical
+L<JSON::PP>.
 
 =head1 METHODS
 
@@ -34,22 +34,20 @@ and Merkle store digests—into F<exotic.lock> using canonical L<JSON::PP>.
         %resolver_opts,
     );
 
-Plans C<@specs> via L<Exotic::Resolver/plan> and builds a deterministic
-B<Exotic::Lockfile>. When C<< merge => true >>, retains existing requests and
-entries from C<existing> (allowing multi-target lockfiles).
+Plans C<@specs> via L<Exotic::Resolver/plan> and builds a deterministic B<Exotic::Lockfile>. When C<< merge => true >>,
+retains existing requests and entries from C<existing> (allowing multi-target lockfiles).
 
 =head2 install
 
     my @root_receipts = $lock->install($resolver, strict => true, %resolver_opts);
 
-Installs all locked entries matching the requested target ABI. In C<strict>
-mode (default), verifies that each recipe's C<recipe_hash> and resulting
-store digest match what was locked.
+Installs all locked entries matching the requested target ABI. In C<strict> mode (default), verifies that each recipe's
+C<recipe_hash> and resulting store digest match what was locked.
 
 =head2 digests / requests / entries / to_hash / to_json / write_file / read_file / from_json
 
-Accessors and atomic JSON persistence helpers. C<digests> returns all unique
-store digests in the lockfile for direct integration with L<Exotic::Store/gc>.
+Accessors and atomic JSON persistence helpers. C<digests> returns all unique store digests in the lockfile for direct
+integration with L<Exotic::Store/gc>.
 
 =head1 SEE ALSO
 

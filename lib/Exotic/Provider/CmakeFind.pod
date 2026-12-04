@@ -18,9 +18,8 @@ Exotic::Provider::CmakeFind - Read-only CMake Config/Package discovery backend (
 
 =head1 DESCRIPTION
 
-B<Exotic::Provider::CmakeFind> implements the read-only C<cmake::> locator
-for C/C++ packages that ship CMake package configs (F<*Config.cmake> /
-F<*-config.cmake>) or C<Find*.cmake> modules without F<.pc> files.
+B<Exotic::Provider::CmakeFind> implements the read-only C<cmake::> locator for C/C++ packages that ship CMake package
+configs (F<*Config.cmake> / F<*-config.cmake>) or C<Find*.cmake> modules without F<.pc> files.
 
 It performs discovery in two stages:
 
@@ -55,14 +54,12 @@ Returns C<'cmake'>, C<true>, C<false>, and C<true> respectively.
 
 =head2 effective_prefixes
 
-Returns deduplicated existing prefix directories respecting C<sysroot> and
-cross-target isolation rules.
+Returns deduplicated existing prefix directories respecting C<sysroot> and cross-target isolation rules.
 
 =head2 info / install
 
-Probes for the requested CMake package and returns an L<Exotic::Receipt>
-(C<< source => 'system' >>, C<< provider => 'cmake' >>). Because C<cmake::> is
-read-only, C<install> returns C<info> or dies if the package is absent.
+Probes for the requested CMake package and returns an L<Exotic::Receipt> (C<< source => 'system' >>, C<< provider =>
+'cmake' >>). Because C<cmake::> is read-only, C<install> returns C<info> or dies if the package is absent.
 
 =head1 SEE ALSO
 

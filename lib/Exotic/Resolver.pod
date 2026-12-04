@@ -97,17 +97,15 @@ Reader accessors for the underlying L<Exotic::Store>, L<Exotic::Repo>, and L<Exo
 
     my %plan = $resolver->plan($spec, %opts);
 
-Runs dependency DAG unification and computes deterministic Merkle store
-digests without downloading or building anything (used by L<Exotic::Lockfile>).
-Returns C<< (request => \%req, entries => \@entries) >>.
+Runs dependency DAG unification and computes deterministic Merkle store digests without downloading or building
+anything (used by L<Exotic::Lockfile>). Returns C<< (request => \%req, entries => \@entries) >>.
 
 =head2 known_providers / list_providers
 
     my @ids    = $resolver->known_providers;
     my @status = $resolver->list_providers(os => 'linux', all => false);
 
-Returns the ordered list of registered provider IDs or filtered status hashrefs
-for the requested OS.
+Returns the ordered list of registered provider IDs or filtered status hashrefs for the requested OS.
 
 =head1 SEE ALSO
 

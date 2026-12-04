@@ -15,20 +15,18 @@ Exotic::Provider::Pacman - Arch Linux / MSYS2 pacman package backend (pacman::)
 
 =head1 DESCRIPTION
 
-B<Exotic::Provider::Pacman> adapts Arch Linux's C<pacman> package manager (also
-used in MSYS2 environments such as C<ucrt64> and C<mingw64>) as a host-only,
-system-mutating provider (C<< is_system_mutating => true >>,
-C<< supports_cross => false >>).
+B<Exotic::Provider::Pacman> adapts Arch Linux's C<pacman> package manager (also used in MSYS2 environments such as
+C<ucrt64> and C<mingw64>) as a host-only, system-mutating provider (C<< is_system_mutating => true >>, C<<
+supports_cross => false >>).
 
-Because it modifies host system files, L<Exotic::Resolver> only invokes it when
-explicitly requested via C<pacman::pkg>.
+Because it modifies host system files, L<Exotic::Resolver> only invokes it when explicitly requested via
+C<pacman::pkg>.
 
 =head1 METHODS
 
 =head2 id / is_system_mutating / supports_cross / available / info / install
 
-Implements the L<Exotic::Provider> interface using C<pacman -Q> / C<-Si> and
-C<pacman -S --noconfirm>.
+Implements the L<Exotic::Provider> interface using C<pacman -Q> / C<-Si> and C<pacman -S --noconfirm>.
 
 =head1 SEE ALSO
 

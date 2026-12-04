@@ -71,10 +71,9 @@ Cleans temporary F<.work> build directories from the store.
 Displays CLI usage summary.
 =item C<lock [options] E<lt>specE<gt>...>
 
-Plans the dependency graph for one or more specs and writes F<exotic.lock>
-without compiling or installing anything. Supports C<--file E<lt>pathE<gt>>,
-C<--merge> (combines new targets into an existing lockfile), and C<--target>.
-If no specs are given, re-locks all existing requests in F<exotic.lock>.
+Plans the dependency graph for one or more specs and writes F<exotic.lock> without compiling or installing anything.
+Supports C<--file E<lt>pathE<gt>>, C<--merge> (combines new targets into an existing lockfile), and C<--target>. If no
+specs are given, re-locks all existing requests in F<exotic.lock>.
 
 =item C<install [options] E<lt>specE<gt>...>
 
@@ -143,44 +142,38 @@ Dispatches a command invocation, returning C<0> on success or C<1> on error.
 
 Returns the help text or writes formatted lines to the configured output/error handles.
 
+=head2 C<exec [options] E<lt>specE<gt>... -- E<lt>commandE<gt> [args...]>
 
-=item C<exec [options] E<lt>specE<gt>... -- E<lt>commandE<gt> [args...]>
+Ensures one or more specs, wires their sandboxed environment (C<PATH>, C<PKG_CONFIG_PATH>, C<CMAKE_PREFIX_PATH>,
+library paths, custom C<env>), executes C<command> with all trailing flags preserved, and propagates its exit code.
 
-Ensures one or more specs, wires their sandboxed environment (C<PATH>,
-C<PKG_CONFIG_PATH>, C<CMAKE_PREFIX_PATH>, library paths, custom C<env>),
-executes C<command> with all trailing flags preserved, and propagates its exit
-code.
+=head2 C<env [--shell sh|fish|pwsh|cmd] [--all] [--json] [options] E<lt>specE<gt>...>
 
-=item C<env [--shell sh|fish|pwsh|cmd] [--all] [--json] [options] E<lt>specE<gt>...>
+Ensures specs and prints shell exports (or JSON) for the changed environment variables (or full environment with
+C<--all>).
 
-Ensures specs and prints shell exports (or JSON) for the changed environment
-variables (or full environment with C<--all>).
+=head2 C<lock [--file exotic.lock] [--merge] [--target ...] [--json] E<lt>specE<gt>...>
 
-=item C<lock [--file exotic.lock] [--merge] [--target ...] [--json] E<lt>specE<gt>...>
+Plans dependency graphs without building and writes F<exotic.lock>. When no specs are given, re-locks existing requests
+from F<exotic.lock>.
 
-Plans dependency graphs without building and writes F<exotic.lock>. When no
-specs are given, re-locks existing requests from F<exotic.lock>.
+=head2 C<install [--locked] [--lock exotic.lock] [--no-strict] [options] E<lt>specE<gt>...>
 
-=item C<install [--locked] [--lock exotic.lock] [--no-strict] [options] E<lt>specE<gt>...>
+Resolves and installs specs into the sandbox store (or explicit third-party providers), or installs deterministically
+from F<exotic.lock> when C<--locked> is passed.
 
-Resolves and installs specs into the sandbox store (or explicit third-party
-providers), or installs deterministically from F<exotic.lock> when C<--locked>
-is passed.
+=head2 C<gc [--work] [--dry-run|-n] [--keep-latest] [--lock exotic.lock] [--keep-roots] [--json]>
 
-=item C<gc [--work] [--dry-run|-n] [--keep-latest] [--lock exotic.lock] [--keep-roots] [--json]>
+Performs reachability garbage collection from F<.roots/> (or lockfiles passed via C<--lock>), removing unreachable
+builds and temporary F<.work/> staging directories.
 
-Performs reachability garbage collection from F<.roots/> (or lockfiles passed
-via C<--lock>), removing unreachable builds and temporary F<.work/> staging
-directories.
-
-=item C<remove [--all] E<lt>name|digestE<gt>> (alias: C<rm>)
+=head2 C<remove [--all] E<lt>name|digestE<gt>> (alias: C<rm>)
 
 Unpins GC root(s) and removes matching store build(s).
 
-=item C<providers [--all|-a] [--target|-t E<lt>tripleE<gt>] [--json]>
+=head2 C<providers [--all|-a] [--target|-t E<lt>tripleE<gt>] [--json]>
 
-Lists providers relevant to the host or target OS (or all providers with
-C<--all>).
+Lists providers relevant to the host or target OS (or all providers with C<--all>).
 
 =head1 SEE ALSO
 

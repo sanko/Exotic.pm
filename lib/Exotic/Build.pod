@@ -48,30 +48,27 @@ C<-DCMAKE_SYSROOT>, C<-DCMAKE_TOOLCHAIN_FILE>) when C<is_cross> is true.
 
 =item C<autotools>
 
-Runs F<./configure>, C<make>, and C<make install DESTDIR=...>. Passes
-C<--host=E<lt>gnu_tripleE<gt>> when cross-compiling and un-nests F<DESTDIR>
-artifacts into the staging root.
+Runs F<./configure>, C<make>, and C<make install DESTDIR=...>. Passes C<--host=E<lt>gnu_tripleE<gt>> when
+cross-compiling and un-nests F<DESTDIR> artifacts into the staging root.
 
 =item C<make>
 
-Runs plain Makefile builds via C<make> (or C<nmake> on Windows with MSVC).
-Passes C<make_args> and C<install_args>.
+Runs plain Makefile builds via C<make> (or C<nmake> on Windows with MSVC). Passes C<make_args> and C<install_args>.
 
 =item C<meson>
 
-Runs C<meson setup>, C<meson compile>, and C<meson install --destdir>.
-Generates a cross-file automatically when cross-compiling.
+Runs C<meson setup>, C<meson compile>, and C<meson install --destdir>. Generates a cross-file automatically when
+cross-compiling.
 
 =item C<zig>
 
-Runs C<zig build --prefix $stage_dir -Doptimize=...>. Passes C<-Dtarget=...>
-mapped from the target ABI when cross-compiling.
+Runs C<zig build --prefix $stage_dir -Doptimize=...>. Passes C<-Dtarget=...> mapped from the target ABI when
+cross-compiling.
 
 =item C<cargo>
 
-For binary packages, runs C<cargo install --path ... --root ...>. For library
-packages, runs C<cargo cinstall> or C<cargo build --release> and stages C-ABI
-shared/static libraries and headers. Passes C<--target E<lt>rust_tripleE<gt>>
+For binary packages, runs C<cargo install --path ... --root ...>. For library packages, runs C<cargo cinstall> or
+C<cargo build --release> and stages C-ABI shared/static libraries and headers. Passes C<--target E<lt>rust_tripleE<gt>>
 when cross-compiling.
 
 =item C<custom>

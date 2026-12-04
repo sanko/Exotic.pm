@@ -23,12 +23,11 @@ Exotic::Provider::Conan - Sandboxed Conan 2.x/1.x C/C++ package backend
 
 =head1 DESCRIPTION
 
-B<Exotic::Provider::Conan> wraps the C<conan> CLI (supporting both Conan 2.x
-and 1.x) as a sandboxed, cross-capable provider (C<< is_system_mutating => false >>,
-C<< supports_cross => true >>).
+B<Exotic::Provider::Conan> wraps the C<conan> CLI (supporting both Conan 2.x and 1.x) as a sandboxed, cross-capable
+provider (C<< is_system_mutating => false >>, C<< supports_cross => true >>).
 
-Packages are installed into an isolated output directory with automatic
-F<.pc> file generation via Conan's C<PkgConfigDeps> generator.
+Packages are installed into an isolated output directory with automatic F<.pc> file generation via Conan's
+C<PkgConfigDeps> generator.
 
 =head1 CROSS-COMPILATION SETTINGS
 
@@ -67,17 +66,15 @@ Returns true if the C<conan> binary was located on C<PATH> (or C<bin_path>).
 
     my $receipt = $conan->info($spec, %opts);
 
-Queries available package references using C<conan list --format=json E<lt>pkgE<gt>/*>
-(with fallback to C<conan search --raw>), matches versions against the requested
-constraint, and returns an L<Exotic::Receipt>.
+Queries available package references using C<conan list --format=json E<lt>pkgE<gt>/*> (with fallback to C<conan search
+--raw>), matches versions against the requested constraint, and returns an L<Exotic::Receipt>.
 
 =head2 install
 
     my $receipt = $conan->install($spec, abi => $abi, prefix => $dir, %opts);
 
-Runs C<< conan install --requires=<pkg>/<ver> -g PkgConfigDeps -of=<dir> >>
-(passing host settings when cross-targeting). Returns an L<Exotic::Receipt>
-pointing C<pkgconfig_dirs> to the generated F<.pc> directory.
+Runs C<< conan install --requires=<pkg>/<ver> -g PkgConfigDeps -of=<dir> >> (passing host settings when
+cross-targeting). Returns an L<Exotic::Receipt> pointing C<pkgconfig_dirs> to the generated F<.pc> directory.
 
 =head1 SEE ALSO
 

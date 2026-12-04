@@ -7,8 +7,10 @@ class Exotic::Provider::Apt : isa(Exotic::Provider) {
     #
     method id ()                 {'apt'}
     method is_system_mutating () {true}
-    method supported_oses () { qw[linux] }
-    method available () {return false unless $self->supports_os;
+    method supported_oses ()     {qw[linux]}
+
+    method available () {
+        return false unless $self->supports_os;
         defined( $self->find_bin('apt-cache') ) && defined( $self->find_bin('apt-get') );
     }
 

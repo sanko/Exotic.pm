@@ -5,6 +5,7 @@ use File::Path qw(make_path);
 use File::Spec ();
 use File::Temp qw(tempdir);
 #
+use blib;
 use Exotic           ();
 use Exotic::Build    ();
 use Exotic::CLI      ();
@@ -126,5 +127,17 @@ subtest 'Starter recipes in ./recipes evaluate across Windows and Linux targets'
     my $sdl_info = $resolver->info( 'recipe::libsdl3', target => 'linux-x86_64' );
     is $sdl_info->{version},       '3.2.18',                    'libsdl3 version';
     is $sdl_info->{requires_tool}, [ 'cmake@>=3.16', 'ninja' ], 'libsdl3 declares cmake + ninja tools';
+    #
+    my $cm_win = $resolver->info( 'recipe::cmake', target => 'windows-x86_64' );
+    is $cm_win->{version}, '4.5.1',   'cmake version';
+    is $cm_win->{driver},  'archive', 'cmake uses prebuilt archive on windows-x86_64';
+    like $cm_win->{source}{url}, qr/cmake-4\.5\.1-windows-x86_64\.zip/, 'cmake windows zip URL';
+    #
+    my $cm_mac = $resolver->info( 'recipe::cmake', target => 'darwin-arm64' );
+    is $cm_mac->{source}{subdir}, 'CMake.app/Contents', 'macOS bundle subdir set';
+    #
+    my $cm_bsd = $resolver->info( 'recipe::cmake', target => 'freebsd-x86_64' );
+    is $cm_bsd->{driver},        'custom', 'FreeBSD falls back to bootstrap source build';
+    is $cm_bsd->{requires_tool}, ['make'], 'source fallback pulls make tool';
 };
 done_testing;

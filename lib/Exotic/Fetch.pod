@@ -100,9 +100,8 @@ Computes or asserts a file's SHA-256 hex digest (case-insensitive comparison; di
         );
     }
 
-Detects Git URLs (C<git://>, C<git+https://>, C<git+file://>, C<*.git>,
-SSH C<git@...>), performs shallow clones (with commit-SHA fetch fallback and
-recursive submodule initialization), and resolves the checked-out C<HEAD> SHA.
+Detects Git URLs (C<git://>, C<git+https://>, C<git+file://>, C<*.git>, SSH C<git@...>), performs shallow clones (with
+commit-SHA fetch fallback and recursive submodule initialization), and resolves the checked-out C<HEAD> SHA.
 
 =head1 SEE ALSO
 

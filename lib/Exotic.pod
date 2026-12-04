@@ -254,35 +254,30 @@ custom repository configurations).
 
     my $lock = Exotic->lock(\@specs, %opts);
 
-Plans dependency DAGs without building and writes an L<Exotic::Lockfile>.
-Accepts C<file> (default C<'exotic.lock'>), C<merge>, C<no_write>, plus
-resolver options (C<target>, C<abi>, C<sysroot>, C<dist_dir>).
+Plans dependency DAGs without building and writes an L<Exotic::Lockfile>. Accepts C<file> (default C<'exotic.lock'>),
+C<merge>, C<no_write>, plus resolver options (C<target>, C<abi>, C<sysroot>, C<dist_dir>).
 
 =head2 install_locked
 
     my @root_receipts = Exotic->install_locked($file, %opts);
 
-Reads F<exotic.lock> (default C<'exotic.lock'>) and installs all entries
-matching the target ABI, verifying C<recipe_hash> and resulting store digests
-when C<< strict => true >> (the default).
+Reads F<exotic.lock> (default C<'exotic.lock'>) and installs all entries matching the target ABI, verifying
+C<recipe_hash> and resulting store digests when C<< strict => true >> (the default).
 
 =head2 env_for
 
     my ($receipt, $merged_env, $delta_env) = Exotic->env_for(\@specs, %opts);
 
-Ensures C<@specs>, combines their receipts, and returns the combined
-L<Exotic::Receipt>, full merged environment hashref, and changed-keys-only
-delta hashref.
+Ensures C<@specs>, combines their receipts, and returns the combined L<Exotic::Receipt>, full merged environment
+hashref, and changed-keys-only delta hashref.
 
 =head2 providers
 
     my @status = Exotic->providers(%opts);
 
-Returns a list of hashrefs describing registered providers (C<id>,
-C<available>, C<supported_on_os>, C<supported_oses>, C<system_mutating>,
-C<supports_cross>). By default filters to providers supporting the current host
-OS (or C<os> / C<target> in C<%opts>); pass C<< all => true >> to include
-every provider.
+Returns a list of hashrefs describing registered providers (C<id>, C<available>, C<supported_on_os>, C<supported_oses>,
+C<system_mutating>, C<supports_cross>). By default filters to providers supporting the current host OS (or C<os> /
+C<target> in C<%opts>); pass C<< all => true >> to include every provider.
 
 =head1 ENVIRONMENT
 

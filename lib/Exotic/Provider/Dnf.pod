@@ -15,10 +15,8 @@ Exotic::Provider::Dnf - Fedora / RHEL DNF/YUM package backend (dnf::)
 
 =head1 DESCRIPTION
 
-B<Exotic::Provider::Dnf> wraps C<dnf> and C<yum> as a host-only,
-system-mutating provider (C<< is_system_mutating => true >>,
-C<< supports_cross => false >>). Invoked explicitly via C<dnf::pkg> or
-C<yum::pkg>.
+B<Exotic::Provider::Dnf> wraps C<dnf> and C<yum> as a host-only, system-mutating provider (C<< is_system_mutating =>
+true >>, C<< supports_cross => false >>). Invoked explicitly via C<dnf::pkg> or C<yum::pkg>.
 
 =head1 METHODS
 

@@ -191,32 +191,27 @@ driver 'cmake';
 option 'shared' => (type => 'bool', default => true);
 version '2.0.0' => { cmake_args => ['-DENABLE_FOO=ON'] };
 PERL
-my @invocations;
-    my $runner = sub ($cmd, $ctx, @) {
+    my @invocations;
+    my $runner = sub ( $cmd, $ctx, @ ) {
         push @invocations, [ $cmd->@* ];
         return true;
     };
-    my $dep   = Exotic::Receipt->new( name => 'zlib', version => '1.3.1', prefix => '/store/zlib/1.3.1', cmake_prefix_dirs => ['/store/zlib/1.3.1'] );
-
+    my $dep  = Exotic::Receipt->new( name => 'zlib', version => '1.3.1', prefix => '/store/zlib/1.3.1', cmake_prefix_dirs => ['/store/zlib/1.3.1'] );
     my $host = Exotic::Store->detect_abi;
-        my ($cross_target, $exp_proc) = ($host->{os} eq 'linux' && $host->{arch} eq 'arm64')
-            ? ('linux-x86_64', 'x86_64')
-            : ('linux-arm64',  'arm64');
-
-        my $res   = Exotic::Recipe->load_file($rpath)->resolve(spec => 'cmlib[-shared]', target => $cross_target);
-        my $build = Exotic::Build->new(store => $store, fetch => $fetch, jobs => 8, cmd_runner => $runner);
-        $build->build($res, dep_receipts => [$dep]);
-
-        is scalar(@invocations), 3, 'cmake ran configure, build, install';
-        my ($cfg, $bld, $inst) = @invocations;
-
-        like join(' ', $cfg->@*), qr/-DBUILD_SHARED_LIBS=OFF/,          '-shared propagated to CMake';
-        like join(' ', $cfg->@*), qr/-DCMAKE_SYSTEM_NAME=Linux/,        'cross target system name passed';
-        like join(' ', $cfg->@*), qr/-DCMAKE_SYSTEM_PROCESSOR=$exp_proc/, 'cross target processor passed';
-    like join( ' ', $cfg->@* ),  qr/-DCMAKE_PREFIX_PATH=/,           'dependency CMAKE_PREFIX_PATH passed';
-    like join( ' ', $cfg->@* ),  qr/-DENABLE_FOO=ON/,                'recipe cmake_args passed';
-    like join( ' ', $bld->@* ),  qr/--parallel 8/,                   'jobs passed to --build';
-    like join( ' ', $inst->@* ), qr/--prefix /,                      'staged via cmake --install --prefix';
+    my ( $cross_target, $exp_proc )
+        = ( $host->{os} eq 'linux' && $host->{arch} eq 'arm64' ) ? ( 'linux-x86_64', 'x86_64' ) : ( 'linux-arm64', 'arm64' );
+    my $res   = Exotic::Recipe->load_file($rpath)->resolve( spec => 'cmlib[-shared]', target => $cross_target );
+    my $build = Exotic::Build->new( store => $store, fetch => $fetch, jobs => 8, cmd_runner => $runner );
+    $build->build( $res, dep_receipts => [$dep] );
+    is scalar(@invocations), 3, 'cmake ran configure, build, install';
+    my ( $cfg, $bld, $inst ) = @invocations;
+    like join( ' ', $cfg->@* ),  qr/-DBUILD_SHARED_LIBS=OFF/,            '-shared propagated to CMake';
+    like join( ' ', $cfg->@* ),  qr/-DCMAKE_SYSTEM_NAME=Linux/,          'cross target system name passed';
+    like join( ' ', $cfg->@* ),  qr/-DCMAKE_SYSTEM_PROCESSOR=$exp_proc/, 'cross target processor passed';
+    like join( ' ', $cfg->@* ),  qr/-DCMAKE_PREFIX_PATH=/,               'dependency CMAKE_PREFIX_PATH passed';
+    like join( ' ', $cfg->@* ),  qr/-DENABLE_FOO=ON/,                    'recipe cmake_args passed';
+    like join( ' ', $bld->@* ),  qr/--parallel 8/,                       'jobs passed to --build';
+    like join( ' ', $inst->@* ), qr/--prefix /,                          'staged via cmake --install --prefix';
 };
 #
 done_testing;
