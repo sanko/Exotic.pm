@@ -1,0 +1,31 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Npm - Sandboxed Node/Bun CLI tool provider (npm::, bun::)
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Npm ();
+
+    my $p = Exotic::Provider::Npm->new;
+    my $r = $p->install(Exotic::Spec->parse('npm::esbuild@^0.24'));
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Npm> installs Node.js / Bun CLI tools into isolated
+prefixes inside L<Exotic::Store> (exposing F<node_modules/.bin> via
+C<bin_dirs>) without polluting global npm/bun packages.
+
+=head1 METHODS
+
+=head2 id / supports_cross / available / info / install
+
+Implements the L<Exotic::Provider> interface using C<npm> or C<bun>.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Store>, L<Exotic::Resolver>
+
+=cut

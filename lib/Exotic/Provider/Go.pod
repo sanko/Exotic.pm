@@ -1,0 +1,31 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Go - Sandboxed Go module binary provider (go::)
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Go ();
+
+    my $p = Exotic::Provider::Go->new;
+    my $r = $p->install(Exotic::Spec->parse('go::github.com/junegunn/fzf@^0.55'));
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Go> queries Go module versions via C<go list -m -versions>
+and installs binaries straight into L<Exotic::Store> using C<GOBIN>. Supports
+cross-compilation via C<GOOS> and C<GOARCH>.
+
+=head1 METHODS
+
+=head2 id / supports_cross / available / info / install
+
+Implements the L<Exotic::Provider> interface against the C<go> CLI.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Store>, L<Exotic::Resolver>
+
+=cut
