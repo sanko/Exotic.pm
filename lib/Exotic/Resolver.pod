@@ -1,0 +1,116 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Resolver - Four-step package resolution, DAG unification, and cross-target solver
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Resolver ();
+
+    my $resolver = Exotic::Resolver->new;
+
+    # Non-mutating metadata query (cross-target capable)
+    my $info = $resolver->info('libsdl3', target => 'linux-x86_64');
+
+    # Resolve/build transitive dependency graph and return combined Receipt
+    my $receipt = $resolver->resolve('libsdl3@^3.2[+shared]');
+
+=head1 DESCRIPTION
+
+B<Exotic::Resolver> orchestrates L<Exotic::Store>, L<Exotic::Probe>, L<Exotic::Repo>, L<Exotic::Recipe>,
+L<Exotic::Build>, and third-party L<Exotic::Provider> backends according to Exotic's resolution policy:
+
+=over 4
+
+=item 1. B<Explicit providers:> C<pkgconfig::> and C<system::> run read-only
+probes; C<xrepo::>, C<vcpkg::>, C<apt::>, and C<brew::> delegate to their
+respective provider adapters (system-mutating managers like C<apt> and C<brew>
+only run when explicitly named and targeting the host OS); C<dist::> resolves
+exclusively from bundled C<recipes/> inside the distribution.
+
+=item 2. B<Sandbox store hit:> For unqualified specs, checks L<Exotic::Store>
+for an existing compatible receipt.
+
+=item 3. B<Read-only host / sysroot probe:> Checks host installs (or the
+supplied C<sysroot> when cross-targeting) via L<Exotic::Probe>.
+
+=item 4. B<Recipe DAG build or sandbox fallback:> Plans and unifies the recipe
+dependency DAG, resolves C<tristate> C<auto> options by probing whether
+optional dependencies are already satisfied, builds in topological order, or
+falls back to non-mutating sandbox providers.
+
+=back
+
+=head2 Host vs. Target ABI Split
+
+Linked library prerequisites (C<requires>) resolve against the target ABI, whereas build tools (C<requires_tool>)
+always resolve against C<host_abi> so tools execute natively during cross-compilation. Compatible version and option
+constraints on shared library dependencies are unified across the DAG, while incompatible options or cycles fail before
+building.
+
+=head1 CONSTRUCTOR
+
+    my $resolver = Exotic::Resolver->new(
+        store             => $store,
+        repo              => $repo,
+        build             => $build,
+        probe_factory     => sub ($abi, %opts) { ... },
+        providers         => { xrepo => $custom_provider },
+        sandbox_providers => [qw(recipe xrepo vcpkg)],
+        dist_dirs         => ['/path/to/dist/recipes'],
+    );
+
+=head1 METHODS
+
+=head2 info
+
+    my $info = $resolver->info($spec, %opts);
+
+Performs a non-mutating lookup for C<$spec> (honoring C<target>, C<abi>, C<host_abi>, C<sysroot>, C<dist_dir>, and spec
+overrides) and returns an info hashref.
+
+=head2 resolve
+
+    my $receipt = $resolver->resolve($spec, %opts);
+
+Resolves C<$spec> and its transitive dependency closure, returning a combined L<Exotic::Receipt>. Accepts C<target>,
+C<abi>, C<host_abi>, C<sysroot>, C<dist_dir>, C<force>, C<skip_test>, and L<Exotic::Spec> overrides.
+
+=head2 probe_satisfied
+
+    my $receipt = $resolver->probe_satisfied($spec, $abi, %opts);
+
+Read-only check returning an existing store or host/sysroot L<Exotic::Receipt> if C<$spec> is already satisfied.
+
+=head2 get_provider / probe_for
+
+Returns a lazy-loaded L<Exotic::Provider> adapter by ID, or constructs an L<Exotic::Probe> configured for C<$abi> and
+optional C<sysroot>.
+
+=head2 store / repo / build
+
+Reader accessors for the underlying L<Exotic::Store>, L<Exotic::Repo>, and L<Exotic::Build> instances.
+
+=head2 plan
+
+    my %plan = $resolver->plan($spec, %opts);
+
+Runs dependency DAG unification and computes deterministic Merkle store
+digests without downloading or building anything (used by L<Exotic::Lockfile>).
+Returns C<< (request => \%req, entries => \@entries) >>.
+
+=head2 known_providers / list_providers
+
+    my @ids    = $resolver->known_providers;
+    my @status = $resolver->list_providers(os => 'linux', all => false);
+
+Returns the ordered list of registered provider IDs or filtered status hashrefs
+for the requested OS.
+
+=head1 SEE ALSO
+
+L<Exotic>, L<Exotic::Recipe>, L<Exotic::Store>, L<Exotic::Probe>, L<Exotic::Build>, L<Exotic::Provider>
+
+=cut

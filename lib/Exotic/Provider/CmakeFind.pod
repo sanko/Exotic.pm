@@ -1,0 +1,71 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::CmakeFind - Read-only CMake Config/Package discovery backend (cmake::)
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::CmakeFind ();
+    use Exotic::Spec                ();
+
+    my $cm = Exotic::Provider::CmakeFind->new;
+    if (my $r = $cm->info(Exotic::Spec->parse('cmake::OpenCV@>=4.5'))) {
+        say for $r->cmake_prefix_dirs;
+        say for $r->include_dirs;
+    }
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::CmakeFind> implements the read-only C<cmake::> locator
+for C/C++ packages that ship CMake package configs (F<*Config.cmake> /
+F<*-config.cmake>) or C<Find*.cmake> modules without F<.pc> files.
+
+It performs discovery in two stages:
+
+=over 4
+
+=item 1. B<Pure-Perl Config Scanner:> Searches prefix C<lib/cmake/>,
+C<lib64/cmake/>, C<share/cmake/>, and multiarch directories (including
+cross-target C<sysroot> paths) for F<*Config.cmake> and parses
+C<PACKAGE_VERSION> from F<*ConfigVersion.cmake>—requiring no C<cmake> binary.
+
+=item 2. B<CMake CLI Fallback:> On native host lookups with no strict version
+constraint, optionally queries C<cmake --find-package> to discover built-in
+CMake modules and link flags.
+
+=back
+
+=head1 CONSTRUCTOR
+
+    my $cm = Exotic::Provider::CmakeFind->new(
+        prefix_dirs       => \@dirs,
+        use_default_paths => true,
+        use_cmake_cli     => true,
+        bin_path          => '/path/to/cmake', # optional
+        cmd_runner        => \&mock_sub,       # optional
+    );
+
+=head1 METHODS
+
+=head2 id / supports_cross / is_system_mutating / available
+
+Returns C<'cmake'>, C<true>, C<false>, and C<true> respectively.
+
+=head2 effective_prefixes
+
+Returns deduplicated existing prefix directories respecting C<sysroot> and
+cross-target isolation rules.
+
+=head2 info / install
+
+Probes for the requested CMake package and returns an L<Exotic::Receipt>
+(C<< source => 'system' >>, C<< provider => 'cmake' >>). Because C<cmake::> is
+read-only, C<install> returns C<info> or dies if the package is absent.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Probe>, L<Exotic::Resolver>
+
+=cut

@@ -1,0 +1,33 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Dnf - Fedora / RHEL DNF/YUM package backend (dnf::)
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Dnf  ();
+    use Exotic::Spec           ();
+
+    my $p = Exotic::Provider::Dnf->new;
+    my $r = $p->info(Exotic::Spec->parse('dnf::openssl-devel'));
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Dnf> wraps C<dnf> and C<yum> as a host-only,
+system-mutating provider (C<< is_system_mutating => true >>,
+C<< supports_cross => false >>). Invoked explicitly via C<dnf::pkg> or
+C<yum::pkg>.
+
+=head1 METHODS
+
+=head2 id / is_system_mutating / supports_cross / available / info / install
+
+Implements the L<Exotic::Provider> interface using C<dnf info> and C<dnf install -y>.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Resolver>
+
+=cut

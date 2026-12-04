@@ -1,0 +1,37 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Xrepo - Sandboxed xrepo package manager backend
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Xrepo ();
+
+    my $p = Exotic::Provider::Xrepo->new;
+    if ($p->available) {
+        my $receipt = $p->install(Exotic::Spec->parse('xrepo::libsdl3@^3.2'), abi => $abi);
+    }
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Xrepo> adapts the C<xrepo> CLI as a non-mutating, sandboxed provider (C<< is_system_mutating =>
+false >>, C<< supports_cross => true >>). It translates Exotic target ABIs into C<-p windows|macosx|linux> and C<-a
+E<lt>archE<gt>> flags and forwards version constraints to C<xrepo info> / C<xrepo install -y>.
+
+=head1 METHODS
+
+=head2 id
+
+Returns C<'xrepo'>.
+
+=head2 supports_cross / available / info / install
+
+Implements the L<Exotic::Provider> interface against the C<xrepo> executable.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Resolver>
+
+=cut

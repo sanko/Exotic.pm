@@ -1,0 +1,104 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Spec - Canonical package specification parser and serializer
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Spec ();
+
+    my $spec = Exotic::Spec->parse('xrepo::libsdl3@>=3.0, <4.0[+wayland,-x11,cxxstd=20]');
+    say $spec->provider;          # xrepo
+    say $spec->name;              # libsdl3
+    say $spec->matches_version('3.2.0'); # true
+    say $spec->option('wayland'); # true (builtin bool)
+    say $spec->to_string;
+
+    my $custom = $spec->with_overrides(
+        without => ['wayland'],
+        version => '<3.5',
+    );
+
+=head1 DESCRIPTION
+
+B<Exotic::Spec> parses, validates, merges, and serializes Exotic package specifications using the canonical grammar:
+
+    [provider "::"] name ["@" version_expr] ["[" option_list "]"]
+
+Because C<[option_list]> is parsed from the trailing bracket block first and C<@version_expr> precedes options, option
+values containing C<@> or C<::> (such as C<curl[ssl=openssl@3.2]>) and package names containing C<+> or C<-> (such as
+C<gtk+>, C<g++>, C<c-ares>) parse unambiguously.
+
+=head1 OVERLOADED OPERATORS
+
+Instances stringify via C<""> to C<to_string>.
+
+=head1 CLASS METHODS
+
+=head2 parse
+
+    my $spec = Exotic::Spec->parse($str, %overrides);
+
+Parses C<$str> and applies optional C<%overrides> via C<with_overrides>.
+
+=head2 new
+
+    my $spec = Exotic::Spec->new(
+        provider => 'xrepo',
+        name     => 'libsdl3',
+        version  => '^3.2',
+        options  => { shared => true },
+    );
+
+Direct C<perlclass> constructor; validates names, normalizes C<provider> to lowercase, and coerces string versions into
+L<Exotic::Version::Constraint>.
+
+=head1 INSTANCE METHODS
+
+=head2 provider / name / version / version_string
+
+Accessors for the optional provider namespace, package name, L<Exotic::Version::Constraint> object, and raw version
+constraint string.
+
+=head2 options / option
+
+    my $hashref = $spec->options;
+    my $val     = $spec->option('shared');
+
+Returns a shallow copy of the options hashref or a single option value. C<+flag> and C<-flag> are stored as Perl core
+booleans (C<builtin::is_bool>), distinguishing boolean flags from scalar string values like C<jobs=0>.
+
+=head2 has_provider / has_version / has_options
+
+Predicate methods returning true when each component is present.
+
+=head2 matches_version
+
+    my $bool = $spec->matches_version($version);
+
+Returns true if no version constraint is set, or if C<$version> satisfies C<version>.
+
+=head2 with_overrides
+
+    my $updated = $spec->with_overrides(
+        provider => 'recipe',
+        version  => '<4.0',
+        with     => ['wayland'],
+        without  => ['x11'],
+        opts     => { cxxstd => 20 },
+    );
+
+Returns a new immutable B<Exotic::Spec> with merged overrides (intersecting version constraints via
+L<Exotic::Version::Constraint/and>).
+
+=head2 to_string
+
+Serializes the spec back to its canonical string representation with sorted option keys and quoted values when needed.
+
+=head1 SEE ALSO
+
+L<Exotic::Version>, L<Exotic::Recipe>, L<Exotic::Resolver>
+
+=cut

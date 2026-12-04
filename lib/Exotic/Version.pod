@@ -1,0 +1,114 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Version - C/C++-aware version parsing, comparison, and constraint matching
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Version ();
+
+    # Direct version comparison
+    say Exotic::Version::compare('1.1.1k', '1.1.1w');   # -1
+    say Exotic::Version::compare('3.2.0-rc1', '3.2.0'); # -1
+
+    my $v = Exotic::Version->parse('v1.2.3');
+    say Exotic::Version->normalize_distro('1:1.2.13+dfsg-1ubuntu2'); # 1.2.13
+
+    # Constraints
+    my $c = Exotic::Version::Constraint->parse('>=1.2.0, <2.0.0, !=1.5.0');
+    say 'ok' if $c->satisfies('1.9.1');
+
+    my $best = Exotic::Version::Constraint->parse('^1.2')
+        ->and(Exotic::Version::Constraint->parse('<1.4.0'))
+        ->select_best('1.2.0', '1.3.4', '1.4.0');
+
+=head1 DESCRIPTION
+
+B<Exotic::Version> models concrete version numbers across SemVer and native C/C++ versioning schemes (OpenSSL-style
+trailing letters like C<1.1.1w>, 4-segment date versions like C<2024.09.1>, numeric/lexical prereleases, and OS distro
+versions). B<Exotic::Version::Constraint> parses and evaluates version ranges, intersections, and best-match selection.
+
+=head1 Exotic::Version
+
+=head2 Overloaded Operators
+
+Instances stringify via C<""> to their raw string and support C<< <=> >> and C<cmp> comparisons.
+
+=head2 parse
+
+    my $ver = Exotic::Version->parse($str);
+
+Parses C<$str> (stripping an optional leading C<v> and C<+build> metadata) into an B<Exotic::Version> instance.
+
+=head2 normalize_distro
+
+    my $upstream = Exotic::Version->normalize_distro($raw);
+
+Strips OS packaging artifacts such as epochs (C<1:>), DFSG/repack suffixes (C<+dfsg>), and trailing distro package
+revisions (C<-1ubuntu2>) while preserving upstream prerelease tags (C<-alpha>, C<-beta>, C<-rc>, C<-pre>, C<-dev>).
+
+=head2 compare
+
+    my $ord = Exotic::Version::compare($a, $b);
+
+Compares two version strings or B<Exotic::Version> objects, returning C<-1>, C<0>, or C<1>. Handles trailing zero
+padding (C<1.2 == 1.2.0>), letter patches (C<1.1.1 < 1.1.1k < 1.1.1w < 1.1.2>), and SemVer prerelease precedence.
+
+=head2 raw / core / prerelease / is_prerelease
+
+Accessor methods returning the original string, parsed core segments, prerelease tokens, and prerelease boolean.
+
+=head1 Exotic::Version::Constraint
+
+=head2 Supported Syntax
+
+=over 4
+
+=item * B<Exact & inequalities:> C<1.2.3>, C<=1.2.3>, C<!=1.2.4>, C<< > >>, C<< >= >>, C<< < >>, C<< <= >>
+
+=item * B<Compatible / patch ranges:> C<^1.2.3> (SemVer caret, handling C<0.x> and C<0.0.x>), C<~1.2.3>, C<1.6.x>, C<1.6.*>, C<*>, C<latest>
+
+=item * B<VCS refs:> C<#main>, C<#v3.2.0>, C<#deadbeef>
+
+=item * B<Combinators:> C<,> or whitespace (logical AND) and C<||> (logical OR)
+
+=back
+
+Range constraints (such as C<^1.2> or C<1.6.x>) do not match prereleases unless a prerelease appears explicitly in that
+constraint branch.
+
+=head2 parse
+
+    my $c = Exotic::Version::Constraint->parse($expr);
+
+=head2 satisfies
+
+    my $bool = $c->satisfies($version);
+
+Returns true if C<$version> (string or B<Exotic::Version>) satisfies the constraint (or matches C<git_ref> when
+C<is_ref> is true).
+
+=head2 and
+
+    my $merged = $c1->and($c2);
+
+Returns a new B<Exotic::Version::Constraint> representing the logical intersection of C<$c1> and C<$c2> (used during
+dependency DAG unification).
+
+=head2 select_best
+
+    my $best = $c->select_best(@candidates);
+
+Filters C<@candidates> via C<satisfies> and returns the highest-ordered B<Exotic::Version> (or C<undef> if none match).
+
+=head2 raw / git_ref / is_ref / branches
+
+Accessor methods for the raw expression, optional Git ref, ref check, and parsed OR branches.
+
+=head1 SEE ALSO
+
+L<Exotic::Spec>, L<Exotic::Recipe>, L<Exotic::Resolver>
+
+=cut

@@ -1,0 +1,349 @@
+=encoding utf-8
+
+=head1 NAME
+
+Exotic - Cross-ecosystem native package resolver, sandboxed builder, and FFI/XS helper
+
+=head1 SYNOPSIS
+
+    # One-liner usage
+    perl -MExotic -e 'install "ninja"'
+    perl -MExotic -e 'say cflags("fmt[+header_only]")'
+
+    # Programmatic API (class methods)
+    use v5.40;
+    use Exotic ();
+
+    my $receipt = Exotic->ensure('libsdl3@^3.2[+shared,-x11]');
+    say $receipt->version;
+    say for $receipt->ffi_libs;
+
+    # FFI consumer (FFI::Platypus / Affix)
+    use Exotic qw(ffi_libs);
+    my $sdl_so = ffi_libs('libsdl3@^3.2');
+
+    # XS Makefile.PL consumer
+    use Exotic qw(xs_args);
+    use ExtUtils::MakeMaker;
+    WriteMakefile(
+        NAME => 'My::XS::Wrapper',
+        xs_args('zlib@^1.3'),
+    );
+
+    # Non-mutating metadata lookup (including cross-target from any host)
+    my $info = Exotic->info('libsdl3', target => 'linux-x86_64');
+
+=head1 DESCRIPTION
+
+B<Exotic> resolves native libraries, header-only packages, CLI build tools, and toolchains across local sandboxed
+builds, host probes, and external package managers. It requires only Perl v5.40+ core modules out of the box—no
+external package manager, C compiler, CMake, or C<pkg-config> binary is required to initialize or run zero-tool
+recipes.
+
+Every successful resolution produces an L<Exotic::Receipt> describing the resolved package and its transitive
+dependency closure (C<include_dirs>, C<lib_dirs>, C<bin_dirs>, C<cflags>, C<ldflags> with C<rpath>, C<shared_libs>, and
+C<static_libs>).
+
+=head1 SPEC SYNTAX
+
+Package requests follow a canonical grammar parsed by L<Exotic::Spec>:
+
+    [provider "::"] name ["@" version_expr] ["[" option_list "]"]
+
+Examples:
+
+    7zip
+    recipe::ninja@1.12.1
+    dist::zlib
+    xrepo::libsdl3@^3.2
+    fmt[+header_only]
+    libsdl3@>=3.0, <4.0[+wayland,-x11,cxxstd=20]
+    vcpkg::zlib:x64-linux@1.3.1
+
+=over 4
+
+=item B<Provider prefixes>
+
+=over 4
+
+=item * C<recipe::> — Forces resolution from Exotic recipes into the sandbox store.
+
+=item * C<dist::> — Resolves a recipe bundled inside the current distribution's C<recipes/> directory (or C<--dist-dir> / C<EXOTIC_DIST_DIR>).
+
+=item * C<pkgconfig::>, C<system::> — Read-only host or sysroot probes (never install).
+
+=item * C<xrepo::>, C<vcpkg::> — Sandboxed third-party package managers.
+
+=item * C<apt::>, C<brew::> — System OS package managers (only invoked when explicitly requested).
+
+=back
+
+=item B<Version expressions>
+
+Supports exact versions (C<1.3.1>, C<=1.3.1>), inequalities (C<< >= >>, C<< <= >>, C<< > >>, C<< < >>, C<!=>), SemVer
+ranges (C<^1.2.3>, C<~1.2.3>, C<1.6.x>), C<latest> / C<*>, Git refs (C<#main>), comma-separated AND clauses, and C<||>
+OR branches. See L<Exotic::Version>.
+
+=item B<Options>
+
+Inside C<[...]>: C<+flag> enables a boolean/tristate option, C<-flag> disables it, and C<key=val> (or C<key="quoted
+val">) sets string, enum, or path options.
+
+=back
+
+=head1 RESOLUTION POLICY
+
+For unqualified specs (no C<provider::> prefix), Exotic follows a strict four-step pipeline:
+
+=over 4
+
+=item 1. B<Sandbox store lookup>
+
+Checks Exotic's content-addressed store (L<Exotic::Store>) for an already-built slot matching the package, version
+constraint, target ABI, and options.
+
+=item 2. B<Read-only host / sysroot probe>
+
+Searches existing host installs (or the configured C<sysroot> when targeting a foreign OS/architecture) via pure-Perl
+C<.pc> parsing and C<PATH> binary version checks (L<Exotic::Probe>). If no version was requested, or the existing
+install satisfies the version constraint, it is reused without modifying the host.
+
+=item 3. B<Sandboxed recipe build>
+
+Loads the recipe via L<Exotic::Repo>, plans and unifies the dependency DAG (resolving C<requires_tool> against the host
+ABI and C<requires> against the target ABI), builds into an isolated staging directory via L<Exotic::Build>, and
+commits atomically to the store.
+
+=item 4. B<Sandboxed fallback providers>
+
+If no recipe exists, queries configured non-mutating providers (such as C<xrepo> or C<vcpkg>). Host-mutating system
+managers like C<apt> and C<brew> are never invoked implicitly.
+
+=back
+
+=head1 EXPORTS
+
+C<use Exotic;> exports all functions below into the caller's namespace. You may pass an explicit import list (C<use
+Exotic qw(install cflags);>) or suppress exports completely (C<use Exotic ();>).
+
+Exported functions:
+
+    install  ensure  info  test  search  list  update  providers
+    cflags   libs    ffi_libs    xs_args lock  install_locked
+
+All exported functions delegate directly to the corresponding C<Exotic> class method.
+
+=head1 CLASS METHODS
+
+=head2 install
+
+    my $receipt = Exotic->install($spec, %opts);
+
+Resolves and (if necessary) builds or installs C<$spec>, returning an L<Exotic::Receipt> covering the package and its
+transitive dependencies.
+
+Common options in C<%opts>:
+
+=over 4
+
+=item * C<target> — Target triple (e.g., C<'linux-x86_64'>, C<'windows-x86_64'>, C<'darwin-arm64'>).
+
+=item * C<abi> — Explicit ABI hashref (as returned by C<< Exotic::Store->detect_abi >>).
+
+=item * C<sysroot> — Sysroot directory for cross-target probing and builds.
+
+=item * C<dist_dir> — Explicit root directory for resolving C<dist::> recipes.
+
+=item * C<version> — Version constraint override (merged with any C<@version> in C<$spec>).
+
+=item * C<with>, C<without> — Arrayrefs of feature names to enable or disable.
+
+=item * C<opts> — Hashref of key/value option overrides.
+
+=item * C<force> — Boolean; rebuild even if already cached in the store.
+
+=item * C<skip_test> — Boolean; skip running recipe C<on_test> hooks.
+
+=back
+
+=head2 ensure
+
+    my $receipt = Exotic->ensure($spec, %opts);
+
+Semantic alias for C<install>.
+
+=head2 info
+
+    my $info = Exotic->info($spec, %opts);
+
+Performs a non-mutating metadata lookup for C<$spec> (honoring C<target>, C<sysroot>, C<dist_dir>, and option
+overrides) without downloading or building anything. Returns a hashref describing the package, version, options,
+prerequisites, and installed status (with C<receipt> populated if already installed or probed).
+
+=head2 test
+
+    my $receipt = Exotic->test($spec, %opts);
+
+Runs resolution with C<skip_test =E<gt> false> (defaulting C<force =E<gt> true>) to execute and verify recipe
+C<on_test> hooks.
+
+=head2 cflags
+
+    my $flags = Exotic->cflags($spec, %opts);
+
+Ensures C<$spec> is available and returns a compiler flag string (C<-I... -D...>). Accepts formatting options C<msvc>
+(boolean).
+
+=head2 libs
+
+    my $flags = Exotic->libs($spec, %opts);
+
+Ensures C<$spec> is available and returns a linker flag string (C<-L... -Wl,-rpath,... -l...>). Accepts formatting
+options C<msvc>, C<static>, C<rpath>, and C<os>.
+
+=head2 ffi_libs
+
+    my @paths = Exotic->ffi_libs($spec, %opts);
+    my $path  = Exotic->ffi_libs($spec, %opts);
+
+Ensures C<$spec> is available and returns shared library paths suitable for FFI loading. In list context returns all
+shared libraries in the closure; in scalar context returns the primary shared library path.
+
+=head2 xs_args
+
+    my %eumm_args = Exotic->xs_args($spec, %opts);
+
+Ensures C<$spec> is available and returns C<< (INC => ..., LIBS => [...]) >> suitable for passing directly to
+L<ExtUtils::MakeMaker/WriteMakefile>.
+
+=head2 search
+
+    my @names = Exotic->search($pattern, %opts);
+
+Searches available local and cached repository recipes by substring or C<Regexp> without executing recipe files.
+
+=head2 list
+
+    my @receipts = Exotic->list(%filter);
+
+Returns all L<Exotic::Receipt> objects installed in the local sandbox store, optionally filtered by C<name>,
+C<version>, or C<abi_key>.
+
+=head2 update
+
+    my @dirs = Exotic->update(%opts);
+
+Clones or fast-forward pulls configured remote recipe Git repositories.
+
+=head2 providers
+
+    my @status = Exotic->providers;
+
+Returns a list of hashrefs describing known providers (C<id>, C<available>, C<system_mutating>, C<supports_cross>).
+
+=head2 resolver / set_resolver / reset_resolver
+
+    my $resolver = Exotic->resolver;
+    Exotic->set_resolver($custom_resolver);
+    Exotic->reset_resolver;
+
+Accesses or swaps the process-wide default L<Exotic::Resolver> instance (useful for custom stores, isolated testing, or
+custom repository configurations).
+
+=head2 lock
+
+    my $lock = Exotic->lock(\@specs, %opts);
+
+Plans dependency DAGs without building and writes an L<Exotic::Lockfile>.
+Accepts C<file> (default C<'exotic.lock'>), C<merge>, C<no_write>, plus
+resolver options (C<target>, C<abi>, C<sysroot>, C<dist_dir>).
+
+=head2 install_locked
+
+    my @root_receipts = Exotic->install_locked($file, %opts);
+
+Reads F<exotic.lock> (default C<'exotic.lock'>) and installs all entries
+matching the target ABI, verifying C<recipe_hash> and resulting store digests
+when C<< strict => true >> (the default).
+
+=head2 env_for
+
+    my ($receipt, $merged_env, $delta_env) = Exotic->env_for(\@specs, %opts);
+
+Ensures C<@specs>, combines their receipts, and returns the combined
+L<Exotic::Receipt>, full merged environment hashref, and changed-keys-only
+delta hashref.
+
+=head2 providers
+
+    my @status = Exotic->providers(%opts);
+
+Returns a list of hashrefs describing registered providers (C<id>,
+C<available>, C<supported_on_os>, C<supported_oses>, C<system_mutating>,
+C<supports_cross>). By default filters to providers supporting the current host
+OS (or C<os> / C<target> in C<%opts>); pass C<< all => true >> to include
+every provider.
+
+=head1 ENVIRONMENT
+
+=over 4
+
+=item C<EXOTIC_STORE>
+
+Overrides the sandbox store root directory.
+
+=item C<EXOTIC_CACHE>
+
+Overrides the cache root directory (downloads and synced Git recipe repos).
+
+=item C<EXOTIC_RECIPES>
+
+C<PATH>-separated list of local recipe override directories checked before remote repositories.
+
+=item C<EXOTIC_DIST_DIR>
+
+Overrides the distribution root directory used for C<dist::> recipe lookups.
+
+=item C<EXOTIC_PROVIDERS>
+
+Comma-separated list of sandbox fallback providers (default: C<recipe,xrepo,vcpkg>).
+
+=item C<EXOTIC_REPO_URL>, C<EXOTIC_REPO_BRANCH>, C<EXOTIC_REPO_REV>, C<EXOTIC_RAW_URL>
+
+Overrides the default remote recipe repository URL, branch, pinned commit/tag, or raw HTTPS base URL.
+
+=item C<EXOTIC_OFFLINE>
+
+When truthy, disables remote network downloads and Git syncing.
+
+=item C<EXOTIC_JOBS>
+
+Default parallel build job count (default: C<4>).
+
+=back
+
+=head1 SEE ALSO
+
+L<Exotic::Spec>, L<Exotic::Version>, L<Exotic::Receipt>, L<Exotic::Store>, L<Exotic::Probe>, L<Exotic::Recipe>,
+L<Exotic::Repo>, L<Exotic::Fetch>, L<Exotic::Build>, L<Exotic::Resolver>, L<Exotic::CLI>
+
+=head1 LICENSE
+
+This software is Copyright (c) 2026 by Sanko Robinson.
+
+This is free software, licensed under:
+
+  The Artistic License 2.0 (GPL Compatible)
+
+See the F<LICENSE> file for full text.
+
+=head1 AUTHOR
+
+Sanko Robinson - <https://github.com/sanko>
+
+=begin stopwords
+
+
+=end stopwords
+
+=cut

@@ -20,6 +20,7 @@ class Exotic::Receipt {
     field $abi_key     : param : reader = undef;
     field $digest      : param : reader = undef;
     field $recipe_hash : param : reader = undef;
+    field $commit :param :reader = undef;
     field $prefix      : param : reader = undef;
     #
     field $bin_dirs          : param = [];
@@ -210,13 +211,13 @@ class Exotic::Receipt {
             my @cur = defined( $merged{$var} ) && $merged{$var} ne '' ? split( /\Q$sep\E/, $merged{$var} ) : ();
             $merged{$var} = join( $sep, dedup_first( @dirs, @cur ) );
         }
-        prepend_path( 'PATH', $bin_dirs->@*, ( is_windows($os) ? $lib_dirs->@* : () ) );
-        if ( $os eq 'darwin' || $os eq 'macos' ) {
-            prepend_path( 'DYLD_LIBRARY_PATH', $lib_dirs->@* );
-        }
-        elsif ( !is_windows($os) ) {
-            prepend_path( 'LD_LIBRARY_PATH', $lib_dirs->@* );
-        }
+        prepend_path('PATH', $bin_dirs->@*, (is_windows($os) ? $lib_dirs->@* : ()));
+                if ($os eq 'darwin' || $os eq 'macos') {
+                    prepend_path('DYLD_LIBRARY_PATH', $lib_dirs->@*);
+                }
+                elsif (!is_windows($os)) {
+                    prepend_path('LD_LIBRARY_PATH', $lib_dirs->@*);
+                }
         else {
             prepend_path( 'LD_LIBRARY_PATH', $lib_dirs->@* );
         }
@@ -275,6 +276,7 @@ class Exotic::Receipt {
             abi_key           => $abi_key,
             digest            => $digest,
             recipe_hash       => $recipe_hash,
+            commit => $commit,
             prefix            => $prefix,
             bin_dirs          => [ $bin_dirs->@* ],
             include_dirs      => [ $include_dirs->@* ],

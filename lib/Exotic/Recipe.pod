@@ -1,0 +1,137 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Recipe - Declarative package recipe DSL and cross-target evaluator
+
+=head1 SYNOPSIS
+
+    # recipes/f/fmt.pl
+    use v5.40;
+    use File::Spec ();
+    use Exotic::Recipe;
+
+    name        'fmt';
+    kind        'library';
+    description 'A modern formatting library';
+    homepage    'https://fmt.dev';
+    license     'MIT';
+    driver      'cmake';
+
+    option 'header_only' => (type => 'bool', default => false);
+    option 'shared'      => (type => 'bool', default => true);
+
+    version '11.0.2' => sub ($ctx) {
+        return {
+            url              => 'https://github.com/fmtlib/fmt/releases/download/11.0.2/fmt-11.0.2.zip',
+            sha256           => '40fc58bebcf38c759e11a7bd8fdc163507d2423ef5058bba7f26280c5b9c5465',
+            strip_components => 1,
+            driver           => ($ctx->option('header_only') ? 'header_only' : 'cmake'),
+        };
+    };
+
+    requires_tool 'cmake@>=3.15', when => '-header_only';
+
+    on_test sub ($ctx) {
+        die "missing header" unless -f File::Spec->catfile($ctx->stage_dir, 'include', 'fmt', 'core.h');
+    };
+
+=head1 DESCRIPTION
+
+B<Exotic::Recipe> provides the exported DSL used inside F<.pl> / F<.pm> recipe files and evaluates them into
+target-specific L<Exotic::Recipe::Resolution> objects without executing side effects or build hooks on load.
+Un-packaged F<.pl> recipes loaded via C<load_file> compile in isolated sandbox namespaces with C<# line> file mapping
+and SHA-256 C<recipe_hash> tracking.
+
+=head1 RECIPE DSL FUNCTIONS
+
+=over 4
+
+=item C<name>, C<description>, C<homepage>, C<license>, C<git_url>
+
+Set scalar package metadata.
+
+=item C<github $repo>
+
+Sets the GitHub repository (e.g. C<'libsdl-org/SDL'>) and automatically defaults
+C<homepage> to C<https://github.com/$repo> and C<git_url> to
+C<https://github.com/$repo.git>.
+
+=item C<github_release($filename, %opts)>, C<github_archive(%opts)>
+
+Helper functions that return a source hashref configured for GitHub assets or
+source tag archives.
+
+=item C<kind $kind>
+
+One of C<library> (default), C<header_only>, C<binary>, C<toolchain>, or C<meta>.
+
+=item C<driver $driver>
+
+Build driver: C<archive>, C<binary>, C<header_only>, C<cmake>, C<meson>, C<autotools>, C<cargo>, C<zig>, or C<custom>.
+May be overridden per source entry.
+
+=item C<option $name, type => ..., default => ..., values => [...], desc => ...>
+
+Declares an accepted option of type C<bool>, C<tristate> (C<on>/C<off>/C<auto>), C<enum>, C<path>, or C<string>.
+C<default> may be a value or a C<sub ($ctx)>.
+
+=item C<version $ver => $source>
+
+Registers a version entry. C<$source> may be a hashref (e.g., C<url>, C<sha256>, C<strip_components>, C<driver>,
+C<cmake_args>), a C<sub ($ctx)> returning a source hashref or C<undef> if unsupported on that target, or an arrayref of
+candidates tried in order (e.g., prebuilt binary first with source fallback).
+
+=item C<requires $spec [, when => $cond]>, C<requires_tool ...>, C<recommends ...>, C<conflicts ...>
+
+Declares linked/runtime dependencies, host build tools, soft recommendations, and conflicts. C<when> accepts a C<sub
+($ctx)> or shorthand string such as C<'+wayland'>, C<'-header_only'>, or C<'ssl=openssl'>.
+
+=item C<on_prepare>, C<on_configure>, C<on_build>, C<on_install>, C<on_test>
+
+Registers one or more C<sub ($build_ctx)> lifecycle callbacks per phase.
+
+=back
+
+=head1 CLASS & INSTANCE METHODS (Exotic::Recipe)
+
+=head2 load_file
+
+    my $recipe = Exotic::Recipe->load_file($path, reload => false);
+
+Loads, caches, and hashes a recipe file in an isolated namespace.
+
+=head2 for_package / for_file
+
+Looks up already-loaded recipe definitions by package name or file path.
+
+=head2 resolve
+
+    my $res = $recipe->resolve(
+        spec     => $spec_or_str,
+        target   => 'linux-x86_64', # or abi => \%abi
+        host_abi => $host_abi,
+        options  => \%extra_opts,
+    );
+
+Evaluates options, selects the best matching version, resolves the target source entry, evaluates C<when>
+prerequisites, and returns an L<Exotic::Recipe::Resolution>.
+
+=head2 resolve_options / select_version / option_schema / declared_versions / hooks
+
+Lower-level helpers for option coercion, version selection, schema inspection, and retrieving registered hook
+callbacks.
+
+=head1 Exotic::Recipe::Context & Exotic::Recipe::Resolution
+
+* B<Exotic::Recipe::Context> is passed to C<default>, C<version>, and C<when> callbacks, providing target helpers
+(C<abi>, C<os>, C<arch>, C<crt>, C<linkage>, C<is_linux>, C<is_windows>, C<is_darwin>, C<is_cross>), host helpers
+(C<host_abi>, C<host_os>, C<host_arch>), C<version>, C<source>, and C<options> / C<option($k)>. *
+B<Exotic::Recipe::Resolution> holds the resolved C<recipe>, C<abi>, C<host_abi>, C<version>, C<source>, C<driver>,
+C<options>, C<requires>, C<requires_tool>, C<recommends>, C<conflicts>, and C<to_info_hash>.
+
+=head1 SEE ALSO
+
+L<Exotic::Build>, L<Exotic::Repo>, L<Exotic::Resolver>, L<Exotic::Spec>
+
+=cut

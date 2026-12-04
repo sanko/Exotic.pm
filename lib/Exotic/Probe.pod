@@ -1,0 +1,115 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Probe - Read-only host and sysroot probing (pkg-config, PATH binaries, and files)
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Probe ();
+
+    # Host probing
+    my $probe = Exotic::Probe->new;
+    if (my $r = $probe->probe('zlib@>=1.2')) {
+        say $r->cflags_string;
+    }
+
+    # Cross-target sysroot probing (e.g. Linux sysroot queried from Windows)
+    my $linux_probe = Exotic::Probe->new(
+        os      => 'linux',
+        arch    => 'x86_64',
+        sysroot => 'E:/sysroots/debian-amd64',
+    );
+    my $sdl = $linux_probe->probe('libsdl3@^3.2');
+
+=head1 DESCRIPTION
+
+B<Exotic::Probe> performs read-only discovery of already-installed libraries and CLI tools on the host OS or inside a
+target C<sysroot>, returning an L<Exotic::Receipt> tagged C<< source => 'system' >> or C<undef> if missing or
+version-incompatible. It never mutates the system and never runs external package managers.
+
+=head2 Cross-Target Isolation
+
+When C<is_cross> is true (target C<os> or C<arch> differs from the host), B<Exotic::Probe> refuses to search host
+C<PATH>, C<PKG_CONFIG_PATH>, F</usr/...>, or C<$Config{libpth}> unless explicit paths or a C<sysroot> are provided.
+When C<sysroot> is set, absolute paths in C<.pc> files (such as C<-I/usr/include> or C<-L/usr/lib>) are rewritten
+relative to C<sysroot> unless already rooted inside it.
+
+=head1 CONSTRUCTOR
+
+    my $probe = Exotic::Probe->new(
+        pkgconfig_dirs    => \@dirs,
+        path_dirs         => \@dirs,
+        include_dirs      => \@dirs,
+        lib_dirs          => \@dirs,
+        use_default_paths => true,
+        os                => $^O,      # normalized (e.g. MSWin32 -> windows, macos -> darwin)
+        arch              => undef,    # normalized (x86_64, arm64, x86, arm)
+        sysroot           => undef,
+    );
+
+=head1 METHODS
+
+=head2 probe
+
+    my $receipt = $probe->probe($spec_or_str, %opts);
+
+Unified probe entry point:
+
+=over 4
+
+=item * C<pkgconfig::> provider → calls C<probe_pkgconfig>.
+
+=item * C<< kind => 'binary' >> or C<'toolchain'> → calls C<probe_binary>.
+
+=item * C<< kind => 'library' >> or C<'header_only'> → tries C<probe_pkgconfig>, then C<probe_files>.
+
+=item * C<< kind => 'auto' >> (default) → tries C<probe_pkgconfig>, then C<probe_binary>, then C<probe_files>.
+
+=back
+
+=head2 probe_pkgconfig
+
+    my $receipt = $probe->probe_pkgconfig($spec_or_str, %opts);
+
+Pure-Perl F<.pc> parser (no C<pkg-config> binary required). Supports C<${pcfiledir}>, recursive C<${var}> expansion,
+line continuations, quoted paths, distro-version normalization via L<Exotic::Version/normalize_distro>, and transitive
+C<Requires:> resolution (set C<< resolve_deps => false >> to disable recursion).
+
+=head2 probe_binary
+
+    my $receipt = $probe->probe_binary($spec_or_str,
+        version_args      => ['--version'],
+        version_regex     => qr/(\d+\.\d+(?:\.\d+)?)/,
+        version_extractor => sub ($bin_path) { ... },
+        check_version     => true,
+        kind              => 'binary',
+    );
+
+Scans C<effective_path_dirs> (respecting Windows C<PATHEXT>) and stops at the first candidate satisfying any requested
+version constraint. Returns C<undef> immediately when target C<os> differs from the host OS.
+
+=head2 probe_files
+
+    my $receipt = $probe->probe_files($spec_or_str,
+        headers   => ['foo.h'],
+        lib_names => ['foo'],
+    );
+
+Fallback header/library existence probe for libraries lacking F<.pc> files. Declines requests that carry a version
+constraint (returns C<undef>) because raw file checks cannot reliably verify versions without a compiler.
+
+=head2 is_cross
+
+Returns true if the configured target C<os> or C<arch> differs from the host.
+
+=head2 effective_pkgconfig_dirs / effective_path_dirs / effective_include_dirs / effective_lib_dirs
+
+Return the deduplicated, existing directories searched by each probe mode.
+
+=head1 SEE ALSO
+
+L<Exotic::Receipt>, L<Exotic::Resolver>, L<Exotic::Version>
+
+=cut

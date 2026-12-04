@@ -1,0 +1,108 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Receipt - Portable build/probe metadata receipt and compiler/FFI/XS formatter
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Receipt ();
+
+    my $r = Exotic::Receipt->read_file('/store/zlib/1.3.1/.../.exotic/receipt.json');
+    say $r->cflags_string;
+    say $r->libs_string;
+    say for $r->ffi_libs;
+    my %eumm = $r->xs_args;
+
+=head1 DESCRIPTION
+
+B<Exotic::Receipt> is the uniform artifact contract returned by L<Exotic::Store>, L<Exotic::Probe>, L<Exotic::Build>,
+and L<Exotic::Resolver>. It stores identity, paths, linkage metadata, resolved options, and runtime environment
+overrides, and projects them cleanly for CLI output, FFI loaders, and XS builds.
+
+=head1 CONSTRUCTOR & ACCESSORS
+
+    my $r = Exotic::Receipt->new(
+        name              => 'libsdl3',
+        version           => '3.2.0',
+        kind              => 'library',   # library | header_only | binary | toolchain | meta
+        source            => 'sandbox',   # sandbox | system
+        provider          => 'recipe',
+        abi_key           => 'linux-x86_64-shared',
+        digest            => $sha256,
+        recipe_hash       => $recipe_sha256,
+        prefix            => $prefix_dir,
+        bin_dirs          => [...],
+        include_dirs      => [...],
+        lib_dirs          => [...],
+        pkgconfig_dirs    => [...],
+        cmake_prefix_dirs => [...],
+        cflags            => [...],
+        defines           => [...],
+        ldflags           => [...],
+        libs              => [...],
+        shared_libs       => [...],
+        static_libs       => [...],
+        options           => {...},
+        dependencies      => [...],
+        env               => {...},
+    );
+
+Scalar fields have direct reader methods; array fields return lists in list context; C<options> and C<env> return
+defensive shallow copies.
+
+=head1 METHODS
+
+=head2 cflags_list / cflags_string
+
+    my @flags = $r->cflags_list(msvc => false);
+    my $str   = $r->cflags_string(msvc => false);
+
+Formats C<include_dirs> (C<-I...> or C</I...>), C<defines> (C<-D...> or C</D...>), and C<cflags>, quoting paths with
+spaces for C<cflags_string>.
+
+=head2 ldflags_list / libs_list / link_flags_list / libs_string
+
+    my @ldflags = $r->ldflags_list(os => $^O, static => false, msvc => false, rpath => ...);
+    my @libs    = $r->libs_list(static => false, msvc => false);
+    my $str     = $r->libs_string(%opts);
+
+Formats library search paths, automatic C<-Wl,-rpath,...> for sandboxed POSIX shared builds, explicit C<ldflags>, and
+C<-l...> / C<.lib> / static archive arguments.
+
+=head2 xs_args
+
+    my %args = $r->xs_args(%opts); # (INC => ..., LIBS => [...])
+
+Returns arguments suitable for L<ExtUtils::MakeMaker/WriteMakefile>.
+
+=head2 ffi_libs / primary_shared_lib
+
+Returns all shared library paths or the first shared library path for FFI consumers.
+
+=head2 build_env
+
+    my $new_env = $r->build_env(\%ENV, os => $^O, path_sep => ...);
+
+Non-destructively returns a merged environment hashref prepending C<bin_dirs> (and C<lib_dirs> on Windows) to C<PATH>,
+C<lib_dirs> to C<LD_LIBRARY_PATH> / C<DYLD_LIBRARY_PATH>, C<pkgconfig_dirs> to C<PKG_CONFIG_PATH>, C<cmake_prefix_dirs>
+to C<CMAKE_PREFIX_PATH>, and custom C<env> entries.
+
+=head2 combine
+
+    my $closure = $root_receipt->combine(@dep_receipts);
+
+Merges this receipt with its dependency receipts in dependent-first link order (deduplicating directories keeping first
+occurrence and libraries keeping last occurrence for static linkers).
+
+=head2 to_hash / from_hash / to_json / from_json / write_file / read_file
+
+Serializes and deserializes receipts using UTF-8 canonical L<JSON::PP> with C<core_bools(1)> so core boolean options
+round-trip faithfully. C<write_file> writes atomically via a temporary file rename.
+
+=head1 SEE ALSO
+
+L<Exotic::Store>, L<Exotic::Probe>, L<Exotic::Build>, L<Exotic::Resolver>
+
+=cut

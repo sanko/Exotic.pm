@@ -1,0 +1,35 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Brew - Explicit Homebrew system package backend
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Brew ();
+
+    my $p = Exotic::Provider::Brew->new;
+    my $r = $p->info(Exotic::Spec->parse('brew::ninja'));
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Brew> wraps C<brew> as a host-only, system-mutating provider (C<< is_system_mutating => true >>,
+C<< supports_cross => false >>). It queries C<brew info --json=v2> via L<JSON::PP>, checks version constraints against
+C<versions.stable> (or cask C<version>), and only executes C<brew install> when C<brew::> is explicitly requested.
+
+=head1 METHODS
+
+=head2 id
+
+Returns C<'brew'>.
+
+=head2 is_system_mutating / available / info / install
+
+Implements the L<Exotic::Provider> interface using C<brew info --json=v2> and C<brew install>.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Resolver>
+
+=cut

@@ -1,0 +1,102 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Github - Direct GitHub release asset scoring and binary installer
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Github ();
+    use Exotic::Spec             ();
+    use Exotic::Store            ();
+
+    my $gh = Exotic::Provider::Github->new;
+    if ($gh->available) {
+        my $target = Exotic::Store->parse_target('linux-arm64');
+        my $r      = $gh->install(
+            Exotic::Spec->parse('github::BurntSushi/ripgrep@^14.0'),
+            abi => $target,
+        );
+        say for $r->bin_dirs;
+    }
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Github> enables ad-hoc installation of CLI tools and
+prebuilt applications directly from upstream GitHub Releases (e.g.
+C<github::BurntSushi/ripgrep>, C<github::sharkdp/fd>, C<github::cli/cli>)
+without requiring an existing recipe.
+
+It evaluates release assets, scores them against the target OS and
+architecture, downloads and verifies the asset via L<Exotic::Fetch>, extracts
+executables, and stages them into L<Exotic::Store>.
+
+=head1 AUTHENTICATION
+
+GitHub API requests pass C<< Authorization: Bearer <token> >> if
+C<$ENV{GITHUB_TOKEN}> or C<$ENV{GH_TOKEN}> is set, bypassing GitHub's
+unauthenticated 60 requests/hour IP rate limit.
+
+=head1 ASSET SCORING ENGINE
+
+B<Exotic::Provider::Github> scores release assets to choose the optimal
+download for the target ABI:
+
+=over 4
+
+=item * B<Disqualifies:> Checksums (F<.sha256>, F<.md5>), signatures (F<.asc>, F<.sig>), SBOMs, and source tarballs.
+
+=item * B<Matches OS:> Enforces target OS keywords while rejecting incompatible OS signatures (e.g. rejecting F<*windows*> and F<*darwin*> when targeting Linux).
+
+=item * B<Matches Architecture:> Differentiates C<x86_64> / C<amd64>, C<arm64> / C<aarch64>, and 32-bit C<i686> / C<x86>.
+
+=item * B<Format & Libc Preferences:> Scores standard archive formats (F<.tar.gz>, F<.zip>) and favors matching CRT tags (C<musl> vs. C<gnu> on Linux, C<msvc> on Windows).
+
+=back
+
+=head1 CONSTRUCTOR
+
+    my $gh = Exotic::Provider::Github->new(
+        http_client => $client,      # optional HTTP::Tiny mock
+        token       => $token,       # default: $ENV{GITHUB_TOKEN} // $ENV{GH_TOKEN}
+        store       => $store,       # default: Exotic::Store->new
+        fetch       => $fetch,       # default: Exotic::Fetch->new
+    );
+
+=head1 METHODS
+
+=head2 id
+
+Returns C<'github'>.
+
+=head2 supports_cross / available
+
+Returns true.
+
+=head2 score_asset
+
+    my $score = Exotic::Provider::Github->score_asset($filename, $abi);
+
+Returns an integer score for C<$filename> on C<$abi> (or C<-1> if disqualified).
+
+=head2 info
+
+    my $receipt = $gh->info($spec, abi => $abi, %opts);
+
+Queries releases from the GitHub Releases API, finds the latest release
+satisfying the version constraint, selects the top-scoring asset for C<$abi>,
+and returns an L<Exotic::Receipt>.
+
+=head2 install
+
+    my $receipt = $gh->install($spec, abi => $abi, %opts);
+
+Downloads the selected release asset, extracts and discovers executables, and
+stages them atomically into L<Exotic::Store>.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Fetch>, L<Exotic::Store>, L<Exotic::Receipt>
+
+=cut

@@ -1,0 +1,84 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider - Base class for external package manager backends
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use experimental 'class';
+    use Exotic::Provider ();
+
+    class Exotic::Provider::Custom :isa(Exotic::Provider) {
+        method id        ()          { 'custom' }
+        method available ()          { defined $self->find_bin('mytool') }
+        method info      ($spec, %o) { ... }
+        method install   ($spec, %o) { ... }
+    }
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider> defines the interface and subprocess helpers shared by third-party package manager adapters (such
+as C<xrepo>, C<vcpkg>, C<apt>, and C<brew>).
+
+=head1 CONSTRUCTOR
+
+    my $provider = Exotic::Provider::Subclass->new(
+        cmd_runner => sub ($mode, $cmd_aref) { ... }, # optional mock for tests
+    );
+
+=head1 INTERFACE METHODS (SUBCLASSES)
+
+=head2 id
+
+Returns the lowercase provider identifier (e.g., C<'xrepo'>, C<'apt'>). Must be implemented by subclasses.
+
+=head2 is_system_mutating
+
+Returns true if C<install()> modifies host system directories (such as C<apt> or C<brew>). Defaults to C<false>.
+L<Exotic::Resolver> refuses to call system-mutating providers unless explicitly named in the spec.
+
+=head2 supports_cross
+
+Returns true if the backend supports cross-target resolution. Defaults to C<false>.
+
+=head2 available / info / install
+
+    my $bool    = $provider->available;
+    my $receipt = $provider->info($spec, abi => $abi, %opts);
+    my $receipt = $provider->install($spec, abi => $abi, %opts);
+
+Probe tool availability, query package metadata, or install C<$spec> and return an L<Exotic::Receipt>.
+
+=head1 HELPER METHODS
+
+=head2 find_bin
+
+    my $path = $provider->find_bin($name);
+
+Locates an executable on C<PATH> (honoring C<PATHEXT> on Windows).
+
+=head2 capture / run_cmd
+
+    my ($stdout, $exit_code) = $provider->capture(@cmd);
+    my $ok                   = $provider->run_cmd(@cmd);
+
+List-form subprocess helpers (avoiding shell interpolation) that honor an injected C<cmd_runner> callback when
+provided. C<capture> silences C<STDERR>.
+
+=head2 bin_path / supported_oses / supports_os
+
+    my $ok = $provider->supports_os('linux');
+
+C<bin_path> optionally overrides executable lookup on C<PATH> (useful for
+custom paths or testing). C<supported_oses> returns the list of normalized OS
+names supported by the provider (empty means all OSes), and C<supports_os>
+checks compatibility against a target or host OS.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider::Xrepo>, L<Exotic::Provider::Apt>, L<Exotic::Provider::Brew>, L<Exotic::Provider::Vcpkg>,
+L<Exotic::Resolver>
+
+=cut

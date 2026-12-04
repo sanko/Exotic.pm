@@ -1,0 +1,153 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Build - Native build drivers, staging orchestration, and artifact discovery
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Build  ();
+    use Exotic::Recipe ();
+
+    my $recipe = Exotic::Recipe->load_file('recipes/f/fmt.pl');
+    my $res    = $recipe->resolve(spec => 'fmt[+header_only]');
+
+    my $build   = Exotic::Build->new;
+    my $receipt = $build->build($res,
+        dep_receipts  => [],
+        tool_receipts => [],
+    );
+
+=head1 DESCRIPTION
+
+B<Exotic::Build> executes a resolved L<Exotic::Recipe::Resolution> inside an isolated work directory, prepares the
+build environment from dependency and tool receipts, runs the selected build driver and lifecycle hooks, scans the
+staged output tree, and commits the build atomically into L<Exotic::Store>.
+
+=head1 BUILD DRIVERS
+
+=over 4
+
+=item C<archive> / C<binary>
+
+Copies the extracted source/archive tree (or C<subdir> if set in the source definition) directly into the staging
+prefix while preserving POSIX file modes and symlinks. Requires no compiler.
+
+=item C<header_only>
+
+Stages header files into F<include/> from C<include_subdir>, an existing F<include/> directory, or the archive root.
+Requires no compiler.
+
+=item C<cmake>
+
+Runs out-of-source C<cmake> configure, build (C<--parallel>), and staged install (C<< cmake --install ... --prefix
+$stage_dir >>). Automatically propagates C<-DCMAKE_INSTALL_PREFIX>, C<-DCMAKE_BUILD_TYPE>, C<-DBUILD_SHARED_LIBS>,
+C<-DCMAKE_PREFIX_PATH>, and cross-compilation variables (C<-DCMAKE_SYSTEM_NAME>, C<-DCMAKE_SYSTEM_PROCESSOR>,
+C<-DCMAKE_SYSROOT>, C<-DCMAKE_TOOLCHAIN_FILE>) when C<is_cross> is true.
+
+=item C<autotools>
+
+Runs F<./configure>, C<make>, and C<make install DESTDIR=...>. Passes
+C<--host=E<lt>gnu_tripleE<gt>> when cross-compiling and un-nests F<DESTDIR>
+artifacts into the staging root.
+
+=item C<make>
+
+Runs plain Makefile builds via C<make> (or C<nmake> on Windows with MSVC).
+Passes C<make_args> and C<install_args>.
+
+=item C<meson>
+
+Runs C<meson setup>, C<meson compile>, and C<meson install --destdir>.
+Generates a cross-file automatically when cross-compiling.
+
+=item C<zig>
+
+Runs C<zig build --prefix $stage_dir -Doptimize=...>. Passes C<-Dtarget=...>
+mapped from the target ABI when cross-compiling.
+
+=item C<cargo>
+
+For binary packages, runs C<cargo install --path ... --root ...>. For library
+packages, runs C<cargo cinstall> or C<cargo build --release> and stages C-ABI
+shared/static libraries and headers. Passes C<--target E<lt>rust_tripleE<gt>>
+when cross-compiling.
+
+=item C<custom>
+
+Delegates build steps entirely to recipe lifecycle hooks (C<on_prepare>, C<on_configure>, C<on_build>, C<on_install>).
+
+=back
+
+=head1 HOOK LIFECYCLE & STAGING
+
+During C<build()>, steps execute in the following order inside L<Exotic::Store>'s staging directory:
+
+    fetch & extract -> on_prepare -> on_configure -> driver / on_build
+      -> on_install -> on_test (unless skip_test) -> artifact scan -> atomic commit
+
+If any step or C<on_test> hook dies, temporary work files are cleaned up and nothing is committed to the store. After
+C<on_test>, Exotic scans staged F<bin/>, F<include/>, F<lib/>, F<lib64/>, F<pkgconfig/>, and F<cmake/> directories to
+populate the returned L<Exotic::Receipt> (using the final store prefix rather than the temporary staging path).
+
+=head1 CONSTRUCTOR (Exotic::Build)
+
+    my $build = Exotic::Build->new(
+        store      => $store,       # default: Exotic::Store->new
+        fetch      => $fetch,       # default: Exotic::Fetch->new
+        jobs       => 4,            # default: $ENV{EXOTIC_JOBS} or 4
+        cmd_runner => \&mock_run,   # optional hook for testing/dry-runs
+    );
+
+=head1 METHODS (Exotic::Build)
+
+=head2 build
+
+    my $receipt = $build->build($resolution, %opts);
+
+Executes (or retrieves from cache) the build for an L<Exotic::Recipe::Resolution>. Accepted C<%opts>:
+
+=over 4
+
+=item * C<dep_receipts> — Arrayref of target L<Exotic::Receipt> dependencies (wires C<PKG_CONFIG_PATH> and C<CMAKE_PREFIX_PATH>).
+
+=item * C<tool_receipts> — Arrayref of host tool L<Exotic::Receipt>s (wires C<PATH> and tool environment).
+
+=item * C<provider> — Provider name recorded in the receipt (default C<'recipe'>).
+
+=item * C<force> — Boolean; bypass cached store slot and rebuild.
+
+=item * C<skip_test> — Boolean; skip running C<on_test> hooks.
+
+=item * C<jobs> — Override parallel build jobs.
+
+=item * C<base_env> — Base environment hashref (default C<\%ENV>).
+
+=back
+
+=head2 store / fetch / jobs
+
+Reader accessors returning the configured L<Exotic::Store>, L<Exotic::Fetch>, and default job count.
+
+=head1 Exotic::Build::Context
+
+Every recipe hook (C<sub ($ctx) { ... }>) receives an B<Exotic::Build::Context> instance with the following methods:
+
+=over 4
+
+=item * B<Metadata & ABI:> C<recipe>, C<resolution>, C<abi>, C<host_abi>, C<version>, C<source>, C<driver>, C<options>, C<option($k)>, C<os>, C<arch>, C<crt>, C<linkage>, C<is_linux>, C<is_windows>, C<is_darwin>, C<is_cross>.
+
+=item * B<Paths & Env:> C<src_dir>, C<build_dir>, C<stage_dir>, C<prefix> (final store path), C<env> (also exposed via C<EXOTIC_STAGE>, C<EXOTIC_PREFIX>, C<EXOTIC_SRC>), C<jobs>.
+
+=item * B<Dependencies:> C<deps>, C<tools>, C<combined_deps>.
+
+=item * B<Helpers:> C<find_tool($bin)>, C<run(@cmd)> (executes under C<env>, dying on non-zero exit), C<set_meta(%fields)> / C<meta> (override scanned C<libs>, C<cflags>, C<ldflags>, C<shared_libs>, C<static_libs>, C<env>, etc.).
+
+=back
+
+=head1 SEE ALSO
+
+L<Exotic::Recipe>, L<Exotic::Fetch>, L<Exotic::Store>, L<Exotic::Receipt>
+
+=cut

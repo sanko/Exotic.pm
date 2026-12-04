@@ -1,0 +1,75 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Scoop - User-space portable Windows application and tool backend
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Scoop ();
+    use Exotic::Spec            ();
+
+    my $scoop = Exotic::Provider::Scoop->new;
+    if ($scoop->available) {
+        my $r = $scoop->install(Exotic::Spec->parse('scoop::ripgrep'));
+        say for $r->bin_dirs;
+    }
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Scoop> interfaces with the Windows C<scoop> package manager
+as a sandboxed, host-only provider (C<< is_system_mutating => false >>,
+C<< supports_cross => false >>).
+
+Scoop installs portable applications, build tools, and runtimes into the user's
+home directory (F<~/scoop>) without requiring Administrator privileges or
+triggering Windows UAC elevation prompts.
+
+=head1 CONSTRUCTOR
+
+    my $scoop = Exotic::Provider::Scoop->new(
+        bin_path   => 'C:/custom/scoop.cmd', # optional path override
+        cmd_runner => \&mock_sub,            # optional subprocess hook for testing
+    );
+
+=head1 METHODS
+
+=head2 id
+
+Returns C<'scoop'>.
+
+=head2 supports_cross / is_system_mutating
+
+Returns false for C<supports_cross> (host-only); returns false for
+C<is_system_mutating> (user-space sandbox).
+
+=head2 scoop_bin / scoop_root / available
+
+Locates the C<scoop> executable (on C<PATH> or at F<~/scoop/shims/scoop.cmd>)
+and returns the Scoop installation root directory (F<$ENV{SCOOP}> or
+F<$ENV{USERPROFILE}/scoop>). C<available> returns true only on Windows systems
+where the binary exists.
+
+=head2 info
+
+    my $receipt = $scoop->info($spec, %opts);
+
+Fetches the application's JSON manifest via C<scoop cat E<lt>pkgE<gt>> (with
+fallback to C<scoop info>), extracts version, description, and homepage
+metadata, verifies any requested version constraint, and returns an
+L<Exotic::Receipt> marked C<< kind => 'binary' >>.
+
+=head2 install
+
+    my $receipt = $scoop->install($spec, %opts);
+
+Runs C<scoop install E<lt>pkgE<gt>>, discovers the installed application directory
+(F<~/scoop/apps/E<lt>pkgE<gt>/current>) and shims directory (F<~/scoop/shims/>),
+and returns an L<Exotic::Receipt> with C<bin_dirs> populated.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Resolver>, L<Exotic::Receipt>
+
+=cut

@@ -1,0 +1,98 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Repo - Sharded recipe discovery, multi-repo Git sync, and HTTPS fallback
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Repo ();
+
+    my $repo = Exotic::Repo->new;
+    $repo->add_repo(name => 'private', url => 'https://example.com/recipes.git', prepend => true);
+    $repo->update;
+
+    my $recipe = $repo->load('7zip');
+    my @hits   = $repo->search('sdl');
+
+=head1 DESCRIPTION
+
+B<Exotic::Repo> locates and loads L<Exotic::Recipe> files across:
+
+=over 4
+
+=item 1. Local override directories (C<$ENV{EXOTIC_RECIPES}> and F<./recipes>),
+checking both sharded (F<< <dir>/<shard>/<pkg>.pl >>) and flat
+(F<< <dir>/<pkg>.pl >>) layouts.
+
+=item 2. Cached Git repositories under F<< <cache_dir>/repos/<name>/ >>
+(shallow-cloned via C<git clone --depth=1> and updated via
+C<git pull --ff-only>).
+
+=item 3. Raw HTTPS fallback via L<HTTP::Tiny> (C<< verify_SSL => 1 >>) when
+C<git> is unavailable or C<fetch_raw> is requested.
+
+=back
+
+Shards default to the lowercased leading C<[a-z0-9]> character (or C<_> for non-alphanumeric prefixes), with optional
+C<< lib_shard => true >> grouping C<lib*> packages under F<lib/>. Path traversal (C<..>, C</>, C<\>) is rejected.
+
+=head1 CONSTRUCTOR
+
+    my $repo = Exotic::Repo->new(
+        cache_dir         => $dir,
+        local_dirs        => ['./recipes'],
+        repos             => [ ... ],
+        use_default_paths => true,
+        auto_sync         => false,
+        offline           => false,
+        lib_shard         => false,
+        http_client       => $http,
+        git_bin           => $git_path,
+    );
+
+=head1 METHODS
+
+=head2 shard_for
+
+    my $shard = $repo->shard_for('libsdl3'); # 'l' (or 'lib' if lib_shard is true)
+
+Computes the shard subdirectory for a package name after validating against path traversal.
+
+=head2 find_recipe_file / load / load_from_dirs
+
+    my $path   = $repo->find_recipe_file('7zip', %opts);
+    my $recipe = $repo->load('7zip', reload => false);
+    my $dist_r = $repo->load_from_dirs('zlib', @dist_recipe_dirs);
+
+Locates or loads an L<Exotic::Recipe>. C<load_from_dirs> restricts lookup to the given directories (used by C<dist::>
+bundled recipes).
+
+=head2 list_names / search
+
+    my @all  = $repo->list_names;
+    my @hits = $repo->search(qr/^lib/i);
+
+Scans local and cached recipe directories by filename without evaluating the underlying Perl recipe files.
+
+=head2 add_repo / remove_repo / list_repos / save_repos / load_repos
+
+Manages configured repositories and persists them in F<< <cache_dir>/repos.json >>.
+
+=head2 sync_repo / update
+
+    $repo->sync_repo('default');
+    $repo->update;
+
+Performs shallow clones, fast-forward pulls, and optional C<rev> checkouts.
+
+=head2 cache_dir / local_dirs / repos_config_path / repo_dir / raw_cache_dir
+
+Path and configuration accessors.
+
+=head1 SEE ALSO
+
+L<Exotic::Recipe>, L<Exotic::Resolver>, L<Exotic::Fetch>
+
+=cut

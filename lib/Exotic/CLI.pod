@@ -1,0 +1,189 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::CLI - Command-line interface implementation for bin/exotic
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::CLI ();
+
+    exit Exotic::CLI->new->run(@ARGV);
+
+    # In tests, capture output cleanly:
+    my $cli = Exotic::CLI->new(out => $out_fh, err => $err_fh);
+    my $rc  = $cli->run('info', '--json', '7zip');
+
+=head1 DESCRIPTION
+
+B<Exotic::CLI> implements the C<exotic> command-line tool. It translates CLI commands and shell-safe option flags into
+L<Exotic> API calls, formatting metadata, compiler/linker flags, or JSON receipts to C<out> while reporting errors to
+C<err>.
+
+=head1 COMMANDS
+
+=over 4
+
+=item C<info [options] E<lt>specE<gt>>
+
+Non-mutating metadata lookup. Prints human-readable summary by default, or C<--json> for full structured output. With
+C<--cflags>, C<--libs>, C<--ffi>, or C<--bin>, prints flags from an already-installed or host-probed receipt (failing
+without building if not yet installed).
+
+=item C<install [options] E<lt>specE<gt>...>
+
+Resolves and installs one or more specs into the sandbox store (or delegates to explicit C<apt::>, C<brew::>,
+C<xrepo::>, C<vcpkg::> providers). Supports C<--force>, C<--skip-test>, C<--json>, C<--cflags>, C<--libs>, C<--ffi>,
+and C<--bin>.
+
+=item C<test [options] E<lt>specE<gt>>
+
+Runs resolution with C<on_test> hooks enabled.
+
+=item C<list [options] [name]>
+
+Lists installed builds in L<Exotic::Store>. Supports C<--verbose> (displays resolved options) and C<--json>.
+
+=item C<search [pattern]>
+
+Searches available local and cached repository recipes by substring.
+
+=item C<update>
+
+Syncs configured remote recipe Git repositories.
+
+=item C<repo E<lt>list | add | remove | syncE<gt>>
+
+Manages recipe repositories in L<Exotic::Repo> (C<add E<lt>nameE<gt> E<lt>urlE<gt>>, C<remove E<lt>nameE<gt>>, C<list>,
+C<sync>).
+
+=item C<providers>
+
+Lists configured providers and whether each is available, sandboxed or system-mutating, and cross-target capable.
+
+=item C<gc>
+
+Cleans temporary F<.work> build directories from the store.
+
+=item C<help> / C<--help> / C<-h>
+
+Displays CLI usage summary.
+=item C<lock [options] E<lt>specE<gt>...>
+
+Plans the dependency graph for one or more specs and writes F<exotic.lock>
+without compiling or installing anything. Supports C<--file E<lt>pathE<gt>>,
+C<--merge> (combines new targets into an existing lockfile), and C<--target>.
+If no specs are given, re-locks all existing requests in F<exotic.lock>.
+
+=item C<install [options] E<lt>specE<gt>...>
+
+Now also supports:
+
+=over 4
+
+=item * C<--locked> — Installs exclusively from F<exotic.lock>.
+
+=item * C<--lock E<lt>pathE<gt>> — Specifies an alternate lockfile path.
+
+=item * C<--no-strict> — Disables strict C<recipe_hash> tampering checks.
+
+=back
+
+=item C<gc [options]>
+
+Runs store garbage collection:
+
+=over 4
+
+=item * C<--work> — Prunes only temporary staging directories under F<.work/>.
+
+=item * C<--dry-run>, C<-n> — Reports unreferenced builds and byte count without deleting.
+
+=item * C<--keep-latest> — Retains the highest version per (name, ABI) even if unpinned.
+
+=item * C<--lock E<lt>pathE<gt>> — Treats all digests in F<exotic.lock> as GC roots and sweeps anything else.
+
+=item * C<--keep-roots> — Preserves existing F<.roots/> alongside C<--lock>.
+
+=back
+
+=item C<remove [--all] E<lt>name|digestE<gt>> (or C<rm>)
+
+Uninstalls a specific build slot (or all slots matching a package name) and unpins its GC root.
+
+=back
+
+=head1 COMMON OPTIONS
+
+    -t, --target <triple>   Target ABI (e.g. linux-x86_64, windows-x86_64, darwin-arm64)
+        --sysroot <dir>     Target sysroot for cross-target probing and builds
+        --dist-dir <dir>    Root directory for dist:: bundled recipe lookups
+    -v, --version <expr>    Version constraint override
+        --with <feat>       Enable boolean/tristate feature (+feat)
+        --without <feat>    Disable boolean/tristate feature (-feat)
+    -o, --opt <token>       Option token (+feat, -feat, or key=val)
+        --force             Force rebuild even if cached
+        --skip-test         Skip recipe on_test hooks
+        --json              Emit JSON output
+
+=head1 METHODS
+
+=head2 new
+
+    my $cli = Exotic::CLI->new(out => \*STDOUT, err => \*STDERR);
+
+=head2 run
+
+    my $exit_code = $cli->run(@argv);
+
+Dispatches a command invocation, returning C<0> on success or C<1> on error.
+
+=head2 usage / say_out / say_err
+
+Returns the help text or writes formatted lines to the configured output/error handles.
+
+
+=item C<exec [options] E<lt>specE<gt>... -- E<lt>commandE<gt> [args...]>
+
+Ensures one or more specs, wires their sandboxed environment (C<PATH>,
+C<PKG_CONFIG_PATH>, C<CMAKE_PREFIX_PATH>, library paths, custom C<env>),
+executes C<command> with all trailing flags preserved, and propagates its exit
+code.
+
+=item C<env [--shell sh|fish|pwsh|cmd] [--all] [--json] [options] E<lt>specE<gt>...>
+
+Ensures specs and prints shell exports (or JSON) for the changed environment
+variables (or full environment with C<--all>).
+
+=item C<lock [--file exotic.lock] [--merge] [--target ...] [--json] E<lt>specE<gt>...>
+
+Plans dependency graphs without building and writes F<exotic.lock>. When no
+specs are given, re-locks existing requests from F<exotic.lock>.
+
+=item C<install [--locked] [--lock exotic.lock] [--no-strict] [options] E<lt>specE<gt>...>
+
+Resolves and installs specs into the sandbox store (or explicit third-party
+providers), or installs deterministically from F<exotic.lock> when C<--locked>
+is passed.
+
+=item C<gc [--work] [--dry-run|-n] [--keep-latest] [--lock exotic.lock] [--keep-roots] [--json]>
+
+Performs reachability garbage collection from F<.roots/> (or lockfiles passed
+via C<--lock>), removing unreachable builds and temporary F<.work/> staging
+directories.
+
+=item C<remove [--all] E<lt>name|digestE<gt>> (alias: C<rm>)
+
+Unpins GC root(s) and removes matching store build(s).
+
+=item C<providers [--all|-a] [--target|-t E<lt>tripleE<gt>] [--json]>
+
+Lists providers relevant to the host or target OS (or all providers with
+C<--all>).
+
+=head1 SEE ALSO
+
+L<Exotic>, L<Exotic::Resolver>, L<Exotic::Spec>
+
+=cut

@@ -1,0 +1,86 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Conan - Sandboxed Conan 2.x/1.x C/C++ package backend
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Conan ();
+    use Exotic::Spec            ();
+    use Exotic::Store           ();
+
+    my $conan = Exotic::Provider::Conan->new;
+    if ($conan->available) {
+        my $target = Exotic::Store->parse_target('windows-x86_64');
+        my $r      = $conan->install(
+            Exotic::Spec->parse('conan::zlib@^1.3'),
+            abi => $target,
+        );
+        say for $r->pkgconfig_dirs;
+    }
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Conan> wraps the C<conan> CLI (supporting both Conan 2.x
+and 1.x) as a sandboxed, cross-capable provider (C<< is_system_mutating => false >>,
+C<< supports_cross => true >>).
+
+Packages are installed into an isolated output directory with automatic
+F<.pc> file generation via Conan's C<PkgConfigDeps> generator.
+
+=head1 CROSS-COMPILATION SETTINGS
+
+When cross-compiling, target ABIs map into Conan host settings:
+
+=over 4
+
+=item * OS: C<-s:h os=Linux>, C<-s:h os=Windows>, C<-s:h os=Macos>, C<-s:h os=FreeBSD>
+
+=item * Architecture: C<-s:h arch=x86_64>, C<-s:h arch=armv8> (for arm64), C<-s:h arch=x86>, C<-s:h arch=armv7>
+
+=back
+
+=head1 CONSTRUCTOR
+
+    my $conan = Exotic::Provider::Conan->new(
+        bin_path   => '/custom/bin/conan', # optional path override
+        cmd_runner => \&mock_sub,          # optional subprocess hook for testing
+    );
+
+=head1 METHODS
+
+=head2 id
+
+Returns C<'conan'>.
+
+=head2 supports_cross / is_system_mutating
+
+Returns true for C<supports_cross>; returns false for C<is_system_mutating>.
+
+=head2 available
+
+Returns true if the C<conan> binary was located on C<PATH> (or C<bin_path>).
+
+=head2 info
+
+    my $receipt = $conan->info($spec, %opts);
+
+Queries available package references using C<conan list --format=json E<lt>pkgE<gt>/*>
+(with fallback to C<conan search --raw>), matches versions against the requested
+constraint, and returns an L<Exotic::Receipt>.
+
+=head2 install
+
+    my $receipt = $conan->install($spec, abi => $abi, prefix => $dir, %opts);
+
+Runs C<< conan install --requires=<pkg>/<ver> -g PkgConfigDeps -of=<dir> >>
+(passing host settings when cross-targeting). Returns an L<Exotic::Receipt>
+pointing C<pkgconfig_dirs> to the generated F<.pc> directory.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Resolver>, L<Exotic::Receipt>
+
+=cut

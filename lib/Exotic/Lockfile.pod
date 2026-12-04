@@ -1,0 +1,58 @@
+
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Lockfile - Reproducible exotic.lock generation, strict installs, and GC roots
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Lockfile ();
+
+    # Generate exotic.lock (supports cross-target planning without building)
+    my $lock = Exotic::Lockfile->generate($resolver, ['libsdl3@^3.2'], target => 'linux-x86_64');
+    $lock->write_file('exotic.lock');
+
+    # Reproduce exact locked versions & digests on another machine / CI
+    my $loaded = Exotic::Lockfile->read_file('exotic.lock');
+    my @roots  = $loaded->install($resolver, target => 'linux-x86_64');
+
+=head1 DESCRIPTION
+
+B<Exotic::Lockfile> serializes resolved dependency DAGs—concrete versions,
+target ABIs, coerced options, C<recipe_hash> values, source URLs/checksums,
+and Merkle store digests—into F<exotic.lock> using canonical L<JSON::PP>.
+
+=head1 METHODS
+
+=head2 generate
+
+    my $lock = Exotic::Lockfile->generate($resolver, \@specs,
+        merge    => false,
+        existing => $prev_lockfile,
+        %resolver_opts,
+    );
+
+Plans C<@specs> via L<Exotic::Resolver/plan> and builds a deterministic
+B<Exotic::Lockfile>. When C<< merge => true >>, retains existing requests and
+entries from C<existing> (allowing multi-target lockfiles).
+
+=head2 install
+
+    my @root_receipts = $lock->install($resolver, strict => true, %resolver_opts);
+
+Installs all locked entries matching the requested target ABI. In C<strict>
+mode (default), verifies that each recipe's C<recipe_hash> and resulting
+store digest match what was locked.
+
+=head2 digests / requests / entries / to_hash / to_json / write_file / read_file / from_json
+
+Accessors and atomic JSON persistence helpers. C<digests> returns all unique
+store digests in the lockfile for direct integration with L<Exotic::Store/gc>.
+
+=head1 SEE ALSO
+
+L<Exotic::Resolver>, L<Exotic::Store>, L<Exotic::CLI>
+
+=cut

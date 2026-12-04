@@ -1,0 +1,35 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Vcpkg - Sandboxed vcpkg package manager backend
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Vcpkg ();
+
+    my $p = Exotic::Provider::Vcpkg->new;
+    my $r = $p->info(Exotic::Spec->parse('vcpkg::zlib'));
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Vcpkg> wraps the C<vcpkg> CLI as a sandboxed, cross-capable provider (C<< is_system_mutating =>
+false >>, C<< supports_cross => true >>). When no explicit C<:triplet> suffix is present on the package name,
+C<install> maps the target ABI to C<x64-windows>, C<x64-linux>, C<arm64-osx>, etc.
+
+=head1 METHODS
+
+=head2 id
+
+Returns C<'vcpkg'>.
+
+=head2 supports_cross / available / info / install
+
+Implements the L<Exotic::Provider> interface using C<vcpkg search> and C<vcpkg install>.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Resolver>
+
+=cut

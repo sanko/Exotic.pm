@@ -1,0 +1,172 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Store - Content-addressed sandbox artifact store and atomic staging
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Store ();
+
+    my $store = Exotic::Store->new;
+    my $abi   = Exotic::Store->parse_target('linux-x86_64-gnu');
+
+    my $receipt = $store->install(
+        name    => 'zlib',
+        version => '1.3.1',
+        abi     => $abi,
+        options => { shared => true },
+        builder => sub ($stage_dir, $final_prefix) {
+            # Populate $stage_dir; return hashref or Exotic::Receipt
+            return { libs => ['z'] };
+        },
+    );
+
+=head1 DESCRIPTION
+
+B<Exotic::Store> manages isolated build installations under a fixed-depth, content-addressed directory tree:
+
+    <store_root>/<name>/<version>/<abi_key>-<short_digest>/
+        .exotic/receipt.json
+        bin/
+        include/
+        lib/
+
+Builds stage inside F<< <store_root>/.work/ >> on the same filesystem and are atomically renamed into their final slot
+once complete, preventing partial or corrupt installations from entering the store.
+
+=head1 DIGEST CALCULATION
+
+The 64-character SHA-256 digest (shortened to 8 hex characters in directory names) is computed over canonicalized JSON
+containing:
+
+=over 4
+
+=item * Package C<name>, concrete C<version>, C<kind>, and C<recipe_hash>.
+
+=item * Target C<abi> (C<os>, C<arch>, C<crt>, C<linkage>, optional C<cxx_abi>).
+
+=item * Resolved C<options> (preserving core booleans vs. strings).
+
+=item * Sorted Merkle digests of linked C<dependencies>.
+
+=back
+
+Package names and version segments are sanitized so scoped names (C<@org/pkg>) and triplets (C<zlib:x64-windows>)
+remain safe on Windows and POSIX while rejecting C<..> traversal.
+
+=head1 CONSTRUCTOR
+
+    my $store = Exotic::Store->new(
+        root => $dir,   # default: $EXOTIC_STORE or OS user data dir
+    );
+
+=head1 CLASS METHODS
+
+=head2 detect_abi
+
+    my $abi = Exotic::Store->detect_abi(%overrides);
+
+Detects the current host ABI (normalizing C<os>, C<arch>, C<crt>, and C<linkage>), applying any explicit overrides.
+
+=head2 parse_target
+
+    my $abi = Exotic::Store->parse_target('x86_64-unknown-linux-musl');
+
+Parses target triples such as C<linux-x86_64>, C<windows-x64-msvc-static>, or C<aarch64-apple-darwin> into a normalized
+ABI hashref via C<detect_abi>.
+
+=head1 INSTANCE METHODS
+
+=head2 root / work_root
+
+Returns the store root directory and temporary F<.work> staging root.
+
+=head2 abi_key
+
+    my $tag = $store->abi_key($abi, $kind);
+
+Returns the human-readable slot prefix (e.g., C<linux-x86_64-shared>, C<windows-x86_64-header>, C<linux-arm64-bin>).
+
+=head2 compute_digest / short_digest
+
+    my $full  = $store->compute_digest(%args);
+    my $short = $store->short_digest($full);
+
+Computes the canonical SHA-256 digest (or its 8-character prefix).
+
+=head2 slot_dir / receipt_path
+
+    my $dir   = $store->slot_dir(%args);
+    my $rfile = $store->receipt_path($dir);
+
+Computes the target slot directory and F<.exotic/receipt.json> path.
+
+=head2 has / lookup
+
+    my $bool    = $store->has(%args);
+    my $receipt = $store->lookup(%args);
+
+Checks for an existing slot and returns its L<Exotic::Receipt> (or C<undef>).
+
+=head2 install
+
+    my $receipt = $store->install(
+        name         => $name,
+        version      => $version,
+        kind         => 'library',
+        provider     => 'recipe',
+        recipe_hash  => $sha256,
+        abi          => $abi,
+        options      => \%opts,
+        dependencies => \@dep_receipts,
+        force        => false,
+        builder      => sub ($stage_dir, $final_prefix) { ... },
+    );
+
+Returns the cached receipt if already installed (unless C<< force => true >>); otherwise runs C<builder> inside
+staging, writes F<.exotic/receipt.json>, and commits atomically.
+
+=head2 list / find_by_digest
+
+    my @receipts = $store->list(name => 'zlib', version => '1.3.1', abi_key => ...);
+    my $receipt  = $store->find_by_digest('8f3a9c12');
+
+Lists installed receipts (with optional filters) or looks up a single receipt by full or unambiguous prefix digest.
+
+=head2 remove / prune_work
+
+    $store->remove($receipt_or_slot_dir);
+    $store->prune_work;
+
+Removes an installed store slot or cleans up the F<.work> staging directory.
+
+=head2 roots_dir / add_root / list_roots / remove_root
+
+    $store->add_root($receipt_or_digest);
+    my @roots = $store->list_roots;
+    my $count = $store->remove_root($name_or_digest);
+
+Manages persistent GC root files under F<< <store_root>/.roots/<digest>.json >>.
+
+=head2 gc
+
+    my $summary = $store->gc(
+        dry_run             => false,
+        prune_work          => true,
+        keep_latest         => false,
+        ignore_stored_roots => false,
+        extra_roots         => \@digests_or_receipts,
+    );
+
+Runs mark-and-sweep reachability over C<Receipt-E<gt>dependencies> starting
+from C<.roots/> (and any C<extra_roots>), removing unreachable slots and
+empty parent directories. Returns C<{ dry_run, live_count, removed,
+removed_count, work_bytes, freed_bytes }>.
+
+=head1 SEE ALSO
+
+L<Exotic::Receipt>, L<Exotic::Build>, L<Exotic::Resolver>
+
+=cut

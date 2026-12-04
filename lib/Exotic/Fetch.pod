@@ -1,0 +1,111 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Fetch - Zero-prerequisite archive downloader, checksum verifier, and unpacker
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Fetch ();
+
+    my $fetch = Exotic::Fetch->new;
+    $fetch->fetch_and_extract(
+        'https://example.com/pkg-1.0.tar.gz',
+        '/tmp/work/src',
+        sha256           => $expected_hex,
+        strip_components => 1,
+    );
+
+=head1 DESCRIPTION
+
+B<Exotic::Fetch> handles source and binary archive retrieval using Perl core modules (L<HTTP::Tiny>, L<Digest::SHA>,
+L<Archive::Tar>, L<IO::Uncompress::Unzip>). It avoids requiring external tools out of the box while falling back
+cleanly when optional OS tools or TLS modules differ across environments.
+
+=head1 SECURITY
+
+=over 4
+
+=item * B<TLS & OS fallback:> Remote downloads use L<HTTP::Tiny> with
+C<< verify_SSL => 1 >>. If L<IO::Socket::SSL> is missing on a minimal Perl
+installation, B<Exotic::Fetch> falls back to C<curl>, C<wget>, C<fetch>, or
+Windows PowerShell C<Invoke-WebRequest> when available.
+
+=item * B<Atomic downloads & SHA-256 verification:> Files download to a
+temporary F<.tmp> path, are verified against the expected SHA-256 digest before
+being renamed into the download cache, and corrupt files are unlinked.
+
+=item * B<Tar-Slip / Zip-Slip protection:> Archive entries are checked for
+absolute paths, Windows drive letters, C<..> traversal segments, and escaping
+symlinks I<before> C<strip_components> is applied.
+
+=back
+
+=head1 CONSTRUCTOR
+
+    my $fetch = Exotic::Fetch->new(
+        download_dir => $dir,          # default: $EXOTIC_CACHE/downloads or OS cache
+        http_client  => $client,       # optional HTTP::Tiny-compatible object
+        offline      => false,         # default: $ENV{EXOTIC_OFFLINE}
+        os           => $^O,           # target host OS behavior
+    );
+
+=head1 METHODS
+
+=head2 download
+
+    my $path = $fetch->download($url, $dest, %opts);
+
+Downloads C<$url> (supporting C<http://>, C<https://>, C<file://>, and local filesystem paths) to C<$dest>. If C<<
+sha256 => $hex >> is given and C<$dest> already exists with a matching digest, the download is skipped.
+
+=head2 fetch
+
+    my $cached_path = $fetch->fetch($url, sha256 => $hex, filename => $name);
+
+Caches the download inside C<download_dir> (prefixed by the first 12 hex characters of C<sha256> when supplied) and
+returns the cached path.
+
+=head2 extract
+
+    my @files = $fetch->extract($archive, $dest_dir,
+        strip_components => 0,
+        format           => undef,
+    );
+
+Extracts C<$archive> into C<$dest_dir>. Auto-detects C<.tar>, C<.tar.gz> / C<.tgz>, C<.tar.bz2> / C<.tbz2>, and C<.zip>
+in pure Perl, and falls back to external C<tar> / C<7z> for C<.tar.xz> / C<.txz> and C<.7z>.
+
+=head2 fetch_and_extract
+
+    my @files = $fetch->fetch_and_extract($url, $dest_dir, %opts);
+
+Convenience wrapper combining C<fetch> and C<extract>.
+
+=head2 sha256_file / verify_sha256
+
+    my $hex = $fetch->sha256_file($path);
+    $fetch->verify_sha256($path, $expected_hex);
+
+Computes or asserts a file's SHA-256 hex digest (case-insensitive comparison; dies on mismatch).
+
+=head2 git_bin / is_git_url / checkout_git / git_head_commit / run_git / capture_git
+
+    if ($fetch->is_git_url($url)) {
+        my $sha = $fetch->checkout_git($url, $dest_dir,
+            ref        => 'v1.0',
+            depth      => 1,
+            submodules => true,
+        );
+    }
+
+Detects Git URLs (C<git://>, C<git+https://>, C<git+file://>, C<*.git>,
+SSH C<git@...>), performs shallow clones (with commit-SHA fetch fallback and
+recursive submodule initialization), and resolves the checked-out C<HEAD> SHA.
+
+=head1 SEE ALSO
+
+L<Exotic::Build>, L<Exotic::Repo>
+
+=cut

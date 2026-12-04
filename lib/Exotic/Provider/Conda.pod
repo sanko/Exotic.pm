@@ -1,0 +1,103 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Conda - Sandboxed Conda/micromamba prebuilt binary C/C++ backend
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Conda ();
+    use Exotic::Spec            ();
+    use Exotic::Store           ();
+
+    my $conda = Exotic::Provider::Conda->new;
+    if ($conda->available) {
+        my $target = Exotic::Store->parse_target('linux-arm64');
+        my $r      = $conda->install(
+            Exotic::Spec->parse('conda::ffmpeg@>=6.0'),
+            abi => $target,
+        );
+        say for $r->bin_dirs;
+        say for $r->include_dirs;
+    }
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Conda> adapts the Conda ecosystem (supporting
+C<micromamba>, C<mamba>, or C<conda> in order of preference) as a sandboxed,
+cross-capable provider (C<< is_system_mutating => false >>,
+C<< supports_cross => true >>).
+
+It gives Exotic access to thousands of prebuilt C/C++ libraries (distributed by
+channels like C<conda-forge>) with native headers, compiled shared libraries,
+and F<.pc> files across Linux, macOS, and Windows—without requiring a local
+C/C++ compiler.
+
+=head1 CROSS-COMPILATION TARGET MAPPING
+
+When cross-compilation is requested, B<Exotic::Provider::Conda> maps target
+ABIs into Conda's native C<--platform> flags:
+
+=over 4
+
+=item * C<linux-x86_64> E<rarr> C<linux-64>
+
+=item * C<linux-arm64> E<rarr> C<linux-aarch64>
+
+=item * C<windows-x86_64> E<rarr> C<win-64>
+
+=item * C<windows-arm64> E<rarr> C<win-arm64>
+
+=item * C<darwin-x86_64> E<rarr> C<osx-64>
+
+=item * C<darwin-arm64> E<rarr> C<osx-arm64>
+
+=back
+
+=head1 CONSTRUCTOR
+
+    my $conda = Exotic::Provider::Conda->new(
+        bin_path   => '/custom/bin/micromamba', # optional path override
+        cmd_runner => \&mock_sub,               # optional subprocess hook for testing
+    );
+
+=head1 METHODS
+
+=head2 id
+
+Returns C<'conda'>.
+
+=head2 supports_cross / is_system_mutating
+
+Returns true for C<supports_cross>; returns false for C<is_system_mutating>
+(installs are isolated to specific environment prefixes).
+
+=head2 conda_bin / available
+
+Locates the Conda executable (checking C<bin_path>, C<micromamba>, C<mamba>,
+and C<conda> on C<PATH>). C<available> returns true if a binary was found.
+
+=head2 info
+
+    my $receipt = $conda->info($spec, %opts);
+
+Queries package metadata using C<search --json -c conda-forge> (or
+C<repoquery search --json>), parses available versions, selects the highest
+version satisfying any requested L<Exotic::Spec> constraint, and returns an
+L<Exotic::Receipt>.
+
+=head2 install
+
+    my $receipt = $conda->install($spec, abi => $abi, prefix => $dir, %opts);
+
+Creates an isolated environment via C<create -y -c conda-forge -p E<lt>prefixE<gt>>,
+passing C<--platform> when cross-targeting. Discovers installed executables,
+headers, libraries, and F<.pc> files (accounting for Windows F<Library/>
+subdirectories vs. POSIX layout) and returns a populated L<Exotic::Receipt>.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Resolver>, L<Exotic::Receipt>
+
+=cut
