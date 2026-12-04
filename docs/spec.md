@@ -27,7 +27,7 @@ Every resolution (satisfied by Exotic's sandbox store, a fresh source/binary bui
 ### Receipt Schema (`.exotic/receipt.json`)
 * **Identity & Provenance:**
   * `name`, `version` (concrete resolved version), `kind` (`library`, `header_only`, `binary`, `toolchain`, `meta`)
-  * `source` (`sandbox` | `system`), `provider` (`recipe`, `xrepo`, `apt`, `pkgconfig`, etc.)
+  * `source` (`sandbox` | `system`), `provider` (`recipe`, `xrepo`, `apt`, `pkgconfig`, `dist`, etc.)
   * `abi_key`, `digest`, `recipe_hash`, etc.
 * **Filesystem Paths:**
   * `prefix`
@@ -212,6 +212,9 @@ Installed builds are stored under `$XDG_DATA_HOME/exotic/store/` using a fixed-d
 
 ```text
 store/
+  .roots/
+    <digest>.json       <-- explicitly pinned roots
+  .work/                <-- disposable staging area
   zlib/
     1.3.1/
       linux-x86_64-shared-8f3a9c12/
@@ -249,3 +252,9 @@ store/
   * `header_only`
   * `cmake`, `meson`, `autotools`, `cargo`, `zig`, `custom`
   * Drivers automatically inject sandboxed dependency paths (`PATH`, `CMAKE_PREFIX_PATH`, `PKG_CONFIG_PATH`, `CFLAGS`, `LDFLAGS`) and handle shared library `rpath` / install-name metadata.
+* **Reproducible Lockfiles**
+  `Exotic::Lockfile` brings:
+  * Cross-target DAG planning via `Exotic::Resolver->plan` (no builds required)
+  * Lockfile schema: `schema_version`, `requests`, `entries` (with `recipe_hash`), source URL/checksum, ABI, options, and exact Merkle digests)
+  * Multi-target merging (`exotic lock --merge`)
+  * Strict verification (`exotic install --locked`, dying on `recipe_hash` tampering)
