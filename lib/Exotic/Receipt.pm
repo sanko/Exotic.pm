@@ -51,6 +51,9 @@ class Exotic::Receipt {
         my %seen;
         reverse grep { defined $_ && $_ ne '' && !$seen{$_}++ } reverse @items;
     }
+    my sub is_windows ($os) {
+        return $os eq 'MSWin32' || $os eq 'windows' || $os eq 'win32';
+    }
     my sub quote_flag ($flag) {
         return $flag unless $flag =~ /[\s"]/;
         my $escaped = $flag =~ s/"/\\"/gr;
@@ -157,7 +160,7 @@ class Exotic::Receipt {
         my $msvc   = $opts{msvc}   // false;
         my $static = $opts{static} // false;
         my $os     = $opts{os}     // $^O;
-        my $rpath  = $opts{rpath}  // ( $source eq 'sandbox' && !$msvc && !$static && $os ne 'MSWin32' );
+        my $rpath  = $opts{rpath}  // ( $source eq 'sandbox' && !$msvc && !$static && !is_windows($os) );
         my @flags;
         for my $dir ( $lib_dirs->@* ) {
             push @flags, ( $msvc ? "/LIBPATH:$dir" : "-L$dir" );
@@ -200,18 +203,18 @@ class Exotic::Receipt {
     # Runtime environment merger (non-destructive; returns a new hashref)
     method build_env ( $base = \%ENV, %opts ) {
         my $os     = $opts{os}       // $^O;
-        my $sep    = $opts{path_sep} // ( $os eq 'MSWin32' ? ';' : $Config{path_sep} );
+        my $sep    = $opts{path_sep} // ( is_windows($os) ? ';' : $Config{path_sep} );
         my %merged = $base->%*;
         my sub prepend_path ( $var, @dirs ) {
             return unless @dirs;
             my @cur = defined( $merged{$var} ) && $merged{$var} ne '' ? split( /\Q$sep\E/, $merged{$var} ) : ();
             $merged{$var} = join( $sep, dedup_first( @dirs, @cur ) );
         }
-        prepend_path( 'PATH', $bin_dirs->@*, ( $os eq 'MSWin32' ? $lib_dirs->@* : () ) );
-        if ( $os eq 'darwin' ) {
+        prepend_path( 'PATH', $bin_dirs->@*, ( is_windows($os) ? $lib_dirs->@* : () ) );
+        if ( $os eq 'darwin' || $os eq 'macos' ) {
             prepend_path( 'DYLD_LIBRARY_PATH', $lib_dirs->@* );
         }
-        elsif ( $os ne 'MSWin32' ) {
+        elsif ( !is_windows($os) ) {
             prepend_path( 'LD_LIBRARY_PATH', $lib_dirs->@* );
         }
         else {
