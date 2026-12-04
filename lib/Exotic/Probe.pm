@@ -8,24 +8,20 @@ class Exotic::Probe {
     use Exotic::Version ();
     use Exotic::Spec    ();
     use Exotic::Receipt ();
+    use Exotic::Store ();
     #
     my sub norm_os ($raw) {
-        my $o = lc( $raw // $^O );
-        return 'windows' if $o eq 'mswin32' || $o eq 'win32';
-        return 'darwin'  if $o eq 'macos';
-        return $o;
+        return Exotic::Store->detect_abi(os => $raw)->{os};
     }
+
     my sub norm_arch ($raw) {
         return undef unless defined $raw;
-        return 'x86_64' if $raw =~ /x86[_-]?64|amd64|x64/i;
-        return 'arm64'  if $raw =~ /aarch64|arm64/i;
-        return 'x86'    if $raw =~ /i[3-6]86|\bx86\b/i;
-        return 'arm'    if $raw =~ /\Aarm/i;
-        return lc($raw);
+        return Exotic::Store->detect_abi(arch => $raw)->{arch};
     }
-    #
-    my $HOST_OS   = norm_os($^O);
-    my $HOST_ARCH = norm_arch( $Config{archname} );
+
+    my $HOST_ABI  = Exotic::Store->detect_abi;
+    my $HOST_OS   = $HOST_ABI->{os};
+    my $HOST_ARCH = $HOST_ABI->{arch};
     #
     field $pkgconfig_dirs    : param = undef;
     field $path_dirs         : param = undef;

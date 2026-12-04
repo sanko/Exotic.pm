@@ -10,6 +10,13 @@ use Exotic::Fetch  ();
 use Exotic::Recipe ();
 use Exotic::Store  ();
 
+#
+my $HOST = Exotic::Store->detect_abi;
+my ($CROSS_TARGET, $EXP_GNU, $EXP_ZIG, $EXP_RUST) = ($HOST->{os} eq 'linux' && $HOST->{arch} eq 'arm64')
+    ? ('linux-x86_64', 'x86_64-linux-gnu',  'x86_64-linux-gnu',  'x86_64-unknown-linux-gnu')
+    : ('linux-arm64',  'aarch64-linux-gnu', 'aarch64-linux-gnu', 'aarch64-unknown-linux-gnu');
+#
+
 my sub write_file ($path, $content) {
     open my $fh, '>:raw', $path or die $!;
     print {$fh} $content;
@@ -56,7 +63,7 @@ PERL
     };
 #
     my $recipe  = Exotic::Recipe->load_file($rpath);
-    my $res     = $recipe->resolve(spec => 'autolib[-shared]', target => 'linux-arm64');
+    my $res = $recipe->resolve(spec => 'autolib[-shared]', target => $CROSS_TARGET);
     my $build   = Exotic::Build->new(store => $store, fetch => $fetch, cmd_runner => $runner, jobs => 6);
     my $receipt = $build->build($res);
 #
@@ -64,7 +71,7 @@ PERL
     my ($cfg, $bld, $inst) = @commands;
 #
     like join(' ', $cfg->{cmd}->@*), qr/--disable-shared --enable-static/, '-shared mapped to autotools flags';
-    like join(' ', $cfg->{cmd}->@*), qr/--host=aarch64-linux-gnu/,          'cross target mapped to GNU host triple';
+    like join(' ', $cfg->{cmd}->@*), qr/--host=\Q$EXP_GNU\E/, 'cross target mapped to GNU host triple';
     like join(' ', $cfg->{cmd}->@*), qr/--enable-fast-math/,                'recipe configure_args forwarded';
 #
     like join(' ', $bld->{cmd}->@*),  qr/-j6/,     'jobs passed to make';
@@ -142,7 +149,7 @@ PERL
         return true;
     };
 #
-    my $res     = Exotic::Recipe->load_file($rpath)->resolve(spec => 'mesonlib[+shared]', target => 'linux-arm64');
+my $res = Exotic::Recipe->load_file($rpath)->resolve(spec => 'mesonlib[+shared]', target => $CROSS_TARGET);
     my $build   = Exotic::Build->new(store => $store, fetch => $fetch, cmd_runner => $runner, jobs => 4);
     my $receipt = $build->build($res);
 #
@@ -184,7 +191,7 @@ PERL
         return true;
     };
 #
-    my $res     = Exotic::Recipe->load_file($rpath)->resolve(target => 'linux-arm64');
+my $res = Exotic::Recipe->load_file($rpath)->resolve(target => $CROSS_TARGET);
     my $build   = Exotic::Build->new(store => $store, fetch => $fetch, cmd_runner => $runner);
     my $receipt = $build->build($res);
 #
@@ -193,7 +200,7 @@ PERL
 #
     like $cmd_str, qr/build --prefix/,              'zig build --prefix used';
     like $cmd_str, qr/-Doptimize=ReleaseFast/,      'default optimize mode passed';
-    like $cmd_str, qr/-Dtarget=aarch64-linux-gnu/,  'target mapped to zig target triple';
+    like $cmd_str, qr/-Dtarget=\Q$EXP_ZIG\E/, 'target mapped to zig target triple';
     like $cmd_str, qr/-Dcustom_feature=true/,       'custom zig_args forwarded';
     is [$receipt->libs], ['ziglib'], 'discovered static ziglib';
 };
@@ -229,14 +236,14 @@ PERL
         return true;
     };
 #
-    my $res_bin = Exotic::Recipe->load_file($r_bin)->resolve(target => 'linux-arm64');
+my $res_bin = Exotic::Recipe->load_file($r_bin)->resolve(target => $CROSS_TARGET);
     my $build   = Exotic::Build->new(store => $store, fetch => $fetch, cmd_runner => $runner);
     my $rec_bin = $build->build($res_bin);
 #
     is scalar(@commands), 1, 'cargo install ran';
     my $bin_str = join(' ', $commands[0]{cmd}->@*);
     like $bin_str, qr/install --path .* --root/,           'cargo install --path --root used';
-    like $bin_str, qr/--target aarch64-unknown-linux-gnu/, 'cross target mapped to Rust triple';
+    like $bin_str, qr/--target \Q$EXP_RUST\E/, 'cross target mapped to Rust triple';
     like $bin_str, qr/--features pcre2/,                   'cargo_args passed';
     ok -f File::Spec->catfile($rec_bin->prefix, 'bin', 'rg'), 'binary discovered and staged';
 
