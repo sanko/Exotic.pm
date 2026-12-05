@@ -16,69 +16,125 @@ class Exotic::CLI {
         return JSON::PP->new->utf8(1)->canonical(1)->core_bools(1)->pretty(1)->indent_length(2)->encode($data);
     }
     my sub parse_spec_opts ($args_ref) {
-        my ( $target, $sysroot, $ver, $force, $skip_test, $json, $cflags, $libs, $ffi, $bin, $verbose, $help );
-        my ( @with, @without, @raw_opts );
-        #
-        my $parser = Getopt::Long::Parser->new( config => [qw(no_ignore_case pass_through)] );
-        my $ok     = $parser->getoptionsfromarray(
-            $args_ref,
-            'target|t=s'  => \$target,
-            'sysroot=s'   => \$sysroot,
-            'version|v=s' => \$ver,
-            'with=s@'     => \@with,
-            'without=s@'  => \@without,
-            'opt|o=s@'    => \@raw_opts,
-            'force'       => \$force,
-            'skip-test'   => \$skip_test,
-            'json'        => \$json,
-            'cflags'      => \$cflags,
-            'libs'        => \$libs,
-            'ffi'         => \$ffi,
-            'bin'         => \$bin,
-            'verbose'     => \$verbose,
-            'help|h'      => \$help
-        );
-        die "Invalid command-line options\n" unless $ok;
-        #
-        my %kv_opts;
-        for my $tok (@raw_opts) {
-            if ( $tok =~ /\A\+(.+)\z/ ) {
-                push @with, $1;
+            my ($target, $plat, $arch, $sysroot, $ver, $mode, $kind, $force, $skip_test, $json, $cflags, $ldflags, $libs, $ffi, $bin, $verbose, $help);
+            my (@with, @without, @raw_opts, @configs);
+
+            my $parser = Getopt::Long::Parser->new(config => [qw(no_ignore_case pass_through)]);
+            my $ok = $parser->getoptionsfromarray(
+                $args_ref,
+                'target|t=s'   => \$target,
+                'plat|p=s'     => \$plat,
+                'arch|a=s'     => \$arch,
+                'mode|m=s'     => \$mode,
+                'kind|k=s'     => \$kind,
+                'configs|f=s@' => \@configs,
+                'sysroot=s'    => \$sysroot,
+                'version|v=s'  => \$ver,
+                'with=s@'      => \@with,
+                'without=s@'   => \@without,
+                'opt|o=s@'     => \@raw_opts,
+                'force'        => \$force,
+                'skip-test'    => \$skip_test,
+                'json'         => \$json,
+                'cflags'       => \$cflags,
+                'ldflags'      => \$ldflags,
+                'libs'         => \$libs,
+                'ffi'          => \$ffi,
+                'bin'          => \$bin,
+                'verbose'      => \$verbose,
+                'help|h'       => \$help,
+            );
+            die "Invalid command-line options\n" unless $ok;
+
+            # xrepo -p / -a mapping
+            if (defined($plat) || defined($arch)) {
+                my $host = Exotic::Store->detect_abi;
+                my $raw_p = lc($plat // $host->{os});
+                my %plat_map = (
+                    macosx  => 'darwin',
+                    macos   => 'darwin',
+                    osx     => 'darwin',
+                    win     => 'windows',
+                    win64   => 'windows',
+                    win32   => 'windows',
+                    mingw   => 'windows',
+                );
+                my $norm_p = $plat_map{$raw_p} // $raw_p;
+
+                my $raw_a = lc($arch // $host->{arch});
+                my %arch_map = (
+                    x64     => 'x86_64',
+                    amd64   => 'x86_64',
+                    aarch64 => 'arm64',
+                    x86_32  => 'x86',
+                    win32   => 'x86',
+                );
+                my $norm_a = $arch_map{$raw_a} // $raw_a;
+
+                my $crt = ($raw_p eq 'mingw') ? 'mingw' : undef;
+                $target = join('-', $norm_p, $norm_a, ($crt ? ($crt) : ()));
             }
-            elsif ( $tok =~ /\A-(.+)\z/ ) {
-                push @without, $1;
+
+            # xrepo -k / --kind mapping
+            if (defined $kind) {
+                my $lk = lc($kind);
+                if ($lk eq 'shared') {
+                    push @with, 'shared';
+                }
+                elsif ($lk eq 'static') {
+                    push @without, 'shared';
+                }
             }
-            elsif ( $tok =~ /\A([^=]+)=(.*)\z/s ) {
-                $kv_opts{ trim($1) } = $2;
+
+            # xrepo -f / --configs comma-separated parsing
+            for my $cfg_str (@configs) {
+                push @raw_opts, split(/,/, $cfg_str);
             }
-            else {
-                die "Invalid --opt value '$tok' (expected +feat, -feat, or key=val)\n";
+
+            my %kv_opts;
+            if (defined $mode) {
+                $kv_opts{build_type} = ucfirst(lc($mode));
             }
+
+            for my $tok (@raw_opts) {
+                if ($tok =~ /\A\+(.+)\z/) {
+                    push @with, $1;
+                }
+                elsif ($tok =~ /\A-(.+)\z/) {
+                    push @without, $1;
+                }
+                elsif ($tok =~ /\A([^=]+)=(.*)\z/s) {
+                    $kv_opts{ trim($1) } = $2;
+                }
+                else {
+                    die "Invalid option value '$tok' (expected +feat, -feat, or key=val)\n";
+                }
+            }
+
+            my %spec_opts;
+            $spec_opts{target}    = $target    if defined $target;
+            $spec_opts{sysroot}   = $sysroot   if defined $sysroot;
+            $spec_opts{version}   = $ver       if defined $ver;
+            $spec_opts{with}      = \@with     if @with;
+            $spec_opts{without}   = \@without  if @without;
+            $spec_opts{opts}      = \%kv_opts  if %kv_opts;
+            $spec_opts{force}     = true       if $force;
+            $spec_opts{skip_test} = true       if $skip_test;
+
+            return (
+                spec_opts => \%spec_opts,
+                flags     => {
+                    json    => $json    // false,
+                    cflags  => $cflags  // false,
+                    ldflags => $ldflags // false,
+                    libs    => $libs    // false,
+                    ffi     => $ffi     // false,
+                    bin     => $bin     // false,
+                    verbose => $verbose // false,
+                    help    => $help    // false,
+                },
+            );
         }
-        #
-        my %spec_opts;
-        $spec_opts{target}    = $target   if defined $target;
-        $spec_opts{sysroot}   = $sysroot  if defined $sysroot;
-        $spec_opts{version}   = $ver      if defined $ver;
-        $spec_opts{with}      = \@with    if @with;
-        $spec_opts{without}   = \@without if @without;
-        $spec_opts{opts}      = \%kv_opts if %kv_opts;
-        $spec_opts{force}     = true      if $force;
-        $spec_opts{skip_test} = true      if $skip_test;
-        #
-        return (
-            spec_opts => \%spec_opts,
-            flags     => {
-                json    => $json    // false,
-                cflags  => $cflags  // false,
-                libs    => $libs    // false,
-                ffi     => $ffi     // false,
-                bin     => $bin     // false,
-                verbose => $verbose // false,
-                help    => $help    // false
-            }
-        );
-    }
 
     method say_out (@lines) {
         print {$out} "$_\n" for @lines;
@@ -434,30 +490,53 @@ USAGE
         }
         die "Unsupported shell '$shell' (expected sh, bash, zsh, fish, pwsh, powershell, or cmd)\n";
     }
-
     method cmd_env (@args) {
-        my ( $shell, $all_vars );
-        my $pre = Getopt::Long::Parser->new( config => [qw(no_ignore_case pass_through)] );
-        $pre->getoptionsfromarray( \@args, 'shell|s=s' => \$shell, 'all|a' => \$all_vars ) or die "Invalid options for env\n";
-        my %parsed    = parse_spec_opts( \@args );
-        my $spec_opts = $parsed{spec_opts};
-        my $json      = $parsed{flags}{json};
-        for my $leftover (@args) {
-            die "Unknown option '$leftover' for env\n" if $leftover =~ /\A-/;
-        }
-        die "Usage: exotic env [--shell sh|fish|pwsh|cmd] [--json] [options] <spec>...\n" unless @args;
-        my ( undef, $merged, $delta ) = Exotic->env_for( \@args, $spec_opts->%* );
-        my $chosen = $all_vars ? $merged : $delta;
-        if ($json) {
-            print {$out} json_encode($chosen);
+            # Check if user passed '--' to separate command: exotic env <specs...> -- <cmd...>
+            my $sep_idx;
+            for my $i (0 .. $#args) {
+                if ($args[$i] eq '--') {
+                    $sep_idx = $i;
+                    last;
+                }
+            }
+            if (defined $sep_idx) {
+                return $self->cmd_exec(@args);
+            }
+
+            my ($shell, $all_vars);
+            my $pre = Getopt::Long::Parser->new(config => [qw(no_ignore_case pass_through)]);
+            $pre->getoptionsfromarray(\@args,
+                'shell|s=s' => \$shell,
+                'all|a'     => \$all_vars,
+            ) or die "Invalid options for env\n";
+
+            my %parsed    = parse_spec_opts(\@args);
+            my $spec_opts = $parsed{spec_opts};
+            my $json      = $parsed{flags}{json};
+
+            die "Usage: exotic env [--shell sh|fish|pwsh|cmd] [--json] [options] <spec>...\n" unless @args;
+
+            # If more than 1 argument remains, and the second argument is NOT a package spec
+            # (e.g. `exotic env ninja ninja --version`), delegate to cmd_exec
+            if (@args >= 2 && $args[1] !~ /[\@:\[]/ && $args[1] !~ /\A\+/ && $args[1] !~ /\A-/) {
+                my $spec = shift @args;
+                return $self->cmd_exec($spec, '--', @args);
+            }
+
+            my (undef, $merged, $delta) = Exotic->env_for(\@args, $spec_opts->%*);
+            my $chosen = $all_vars ? $merged : $delta;
+
+            if ($json) {
+                print {$out} json_encode($chosen);
+                return 0;
+            }
+
+            my $sh = lc($shell // default_shell_type());
+            for my $k (sort keys $chosen->%*) {
+                $self->say_out(format_env_line($sh, $k, $chosen->{$k}));
+            }
             return 0;
         }
-        my $sh = lc( $shell // default_shell_type() );
-        for my $k ( sort keys $chosen->%* ) {
-            $self->say_out( format_env_line( $sh, $k, $chosen->{$k} ) );
-        }
-        return 0;
-    }
 
     method cmd_exec (@args) {
         my $sep_idx;
@@ -504,20 +583,25 @@ USAGE
             }
             #
             my %dispatch = (
-                info      => 'cmd_info',
-                install   => 'cmd_install',
-                test      => 'cmd_test',
-                exec      => 'cmd_exec',
-                env       => 'cmd_env',
-                list      => 'cmd_list',
-                search    => 'cmd_search',
-                update    => 'cmd_update',
-                repo      => 'cmd_repo',
-                lock      => 'cmd_lock',
-                providers => 'cmd_providers',
-                gc        => 'cmd_gc',
-                remove    => 'cmd_remove',
-                rm        => 'cmd_remove'
+                                info      => 'cmd_info',
+                                fetch     => 'cmd_fetch',
+                                install   => 'cmd_install',
+                                export    => 'cmd_export',
+                                import    => 'cmd_import',
+                                test      => 'cmd_test',
+                                exec      => 'cmd_exec',
+                                env       => 'cmd_env',
+                                list      => 'cmd_list',
+                                search    => 'cmd_search',
+                                update    => 'cmd_update',
+                                repo      => 'cmd_repo',
+                                lock      => 'cmd_lock',
+                                providers => 'cmd_providers',
+                                gc        => 'cmd_gc',
+                                clean     => 'cmd_gc',
+                                remove    => 'cmd_remove',
+                                rm        => 'cmd_remove',
+
             );
             #
             my $m = $dispatch{$cmd} // die "Unknown command '$cmd'. Run 'exotic help'.\n";
@@ -529,4 +613,66 @@ USAGE
             return 1;
         };
     }
+    method cmd_fetch (@args) {
+            my %parsed = parse_spec_opts(\@args);
+            my ($spec_opts, $flags) = @parsed{qw(spec_opts flags)};
+            my $spec = shift @args // die "Usage: exotic fetch [options] <spec>\n";
+
+            my $r = Exotic->ensure($spec, $spec_opts->%*);
+
+            if ($flags->{json}) {
+                print {$out} json_encode(Exotic->fetch_info($spec, $spec_opts->%*));
+                return 0;
+            }
+
+            my @parts;
+            push @parts, $r->cflags_string if $flags->{cflags};
+            push @parts, $r->ldflags_string(os => $spec_opts->{target} ? undef : $^O) if $flags->{ldflags};
+            push @parts, $r->libs_string   if $flags->{libs};
+
+            if (!@parts) {
+                # Default fetch output: cflags + link flags
+                push @parts, $r->cflags_string;
+                push @parts, $r->libs_string;
+            }
+
+            $self->say_out(join(' ', grep { defined && $_ ne '' } @parts));
+            return 0;
+        }
+
+        method cmd_export (@args) {
+            my $out_dest;
+            my $pre = Getopt::Long::Parser->new(config => [qw(no_ignore_case pass_through)]);
+            $pre->getoptionsfromarray(\@args, 'outputdir|output|o=s' => \$out_dest)
+                or die "Invalid options for export\n";
+
+            my %parsed = parse_spec_opts(\@args);
+            my ($spec_opts) = $parsed{spec_opts};
+            my $spec = shift @args // die "Usage: exotic export -o <dest.tar.gz> <spec>\n";
+
+            if (!defined $out_dest) {
+                my $info = Exotic->info($spec, $spec_opts->%*);
+                my $v    = $info->{version} // 'latest';
+                (my $sname = $spec) =~ s{[^A-Za-z0-9._+-]}{_}g;
+                $out_dest = "$sname-$v.tar.gz";
+            }
+
+            my $saved = Exotic->export_package($spec, $out_dest, $spec_opts->%*);
+            $self->say_out("Exported $spec to $saved");
+            return 0;
+        }
+
+        method cmd_import (@args) {
+            my $in_src;
+            my $pre = Getopt::Long::Parser->new(config => [qw(no_ignore_case pass_through)]);
+            $pre->getoptionsfromarray(\@args, 'inputdir|input|i=s' => \$in_src)
+                or die "Invalid options for import\n";
+
+            $in_src //= shift @args // die "Usage: exotic import -i <bundle.tar.gz>\n";
+
+            my $r = Exotic->import_package($in_src);
+            $self->say_out(sprintf('Imported %s@%s (%s) -> %s',
+                $r->name, $r->version // '?', substr($r->digest // '', 0, 8), $r->prefix));
+            return 0;
+        }
 }

@@ -39,7 +39,10 @@ class Exotic::Resolver {
             uv    => 'Exotic::Provider::Uv',
             pip   => 'Exotic::Provider::Uv',
             npm   => 'Exotic::Provider::Npm',
-            bun   => 'Exotic::Provider::Npm',
+            bun   => 'Exotic::Provider::Npm',winget => 'Exotic::Provider::Winget',
+                pkg    => 'Exotic::Provider::Pkg',
+                nuget  => 'Exotic::Provider::Nuget',
+                nix    => 'Exotic::Provider::Nix',
     );
     #
     field $store             : param : reader = undef;
@@ -172,7 +175,7 @@ class Exotic::Resolver {
     }
 
     method known_providers () {
-    return qw(recipe xrepo vcpkg conda conan scoop github cargo go uv npm cmake alien apt brew pacman dnf apk zypper);
+    return qw(recipe xrepo vcpkg conda conan scoop github cargo go uv npm nuget nix cmake alien apt brew pacman dnf apk zypper winget pkg);
     }
 
     method list_providers (%opts) {

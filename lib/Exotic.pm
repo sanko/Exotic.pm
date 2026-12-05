@@ -101,6 +101,23 @@ package Exotic v0.0.1 {
             $delta{$k} = $merged->{$k};
         }
         return ( $combined, $merged, \%delta );
+    }sub fetch_info ($class, $spec, %opts) {
+        my $r = $class->ensure($spec, %opts);
+        return {
+            includedirs => [ $r->include_dirs ],
+            linkdirs    => [ $r->lib_dirs ],
+            links       => [ $r->libs ],
+            defines     => [ $r->defines ],
+        };
+    }
+
+    sub export_package ($class, $spec, $dest, %opts) {
+        my $r = $class->ensure($spec, %opts);
+        return $class->resolver->store->export_slot($r, $dest);
+    }
+
+    sub import_package ($class, $src, %opts) {
+        return $class->resolver->store->import_slot($src, %opts);
     }
 };
 #

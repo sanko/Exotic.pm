@@ -1,0 +1,33 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Winget - Windows Package Manager backend (winget::)
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Winget ();
+
+    my $p = Exotic::Provider::Winget->new;
+    my $r = $p->info(Exotic::Spec->parse('winget::Kitware.CMake'));
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Winget> wraps Windows C<winget> as a host-only,
+system-mutating provider (C<< is_system_mutating => true >>,
+C<< supported_oses => qw(windows) >>). Invoked only when explicitly requested
+via C<winget::pkg>.
+
+=head1 METHODS
+
+=head2 id / supported_oses / is_system_mutating / available / info / install
+
+Implements the L<Exotic::Provider> interface using C<winget show> and
+C<winget install --silent>.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Resolver>
+
+=cut

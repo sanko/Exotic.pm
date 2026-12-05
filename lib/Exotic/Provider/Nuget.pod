@@ -1,0 +1,32 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Provider::Nuget - Sandboxed NuGet native C/C++ package provider (nuget::)
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Provider::Nuget ();
+
+    my $p = Exotic::Provider::Nuget->new;
+    my $r = $p->install(Exotic::Spec->parse('nuget::zlib-msvc-x64@^1.2'));
+
+=head1 DESCRIPTION
+
+B<Exotic::Provider::Nuget> queries the NuGet v3 flat-container API, downloads
+F<.nupkg> archives, unpacks them as zip files into L<Exotic::Store>, and
+discovers native C/C++ layouts (F<build/native/include>,
+F<runtimes/E<lt>ridE<gt>/native>, F<tools/>) without requiring the .NET SDK.
+
+=head1 METHODS
+
+=head2 id / supports_cross / available / info / install
+
+Implements the L<Exotic::Provider> interface.
+
+=head1 SEE ALSO
+
+L<Exotic::Provider>, L<Exotic::Fetch>, L<Exotic::Store>, L<Exotic::Resolver>
+
+=cut

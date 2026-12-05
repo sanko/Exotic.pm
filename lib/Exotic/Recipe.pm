@@ -326,57 +326,72 @@ class Exotic::Recipe {
     method hooks ($step) {
         return ( $hooks->{$step} // [] )->@*;
     }
+    method resolve_options ($raw_opts = {}, $ctx_abi = undef, $host_abi = undef) {
+            # Allow standard built-in options even if the recipe didn't explicitly declare them
+            my %known = (
+                build_type => { name => 'build_type', type => 'string', default => 'Release' },
+                $option_defs->%*,
+            );
 
-    method resolve_options ( $raw_opts = {}, $ctx_abi = undef, $host_abi = undef ) {
-        for my $k ( sort keys $raw_opts->%* ) {
-            die "Unknown option '$k' for recipe '" . ( $name // '<unnamed>' ) . "'\n" unless exists $option_defs->{$k};
-        }
-        my $tmp_ctx = Exotic::Recipe::Context->new(
-            recipe   => $self,
-            abi      => $ctx_abi  // Exotic::Store->detect_abi,
-            host_abi => $host_abi // Exotic::Store->detect_abi
-        );
-        my %resolved;
-        for my $k ( $option_ord->@* ) {
-            my $def = $option_defs->{$k};
-            my $val;
-            if ( exists $raw_opts->{$k} ) {
-                $val = $raw_opts->{$k};
+            for my $k (sort keys $raw_opts->%*) {
+                die "Unknown option '$k' for recipe '" . ($name // '<unnamed>') . "'\n"
+                    unless exists $known{$k};
             }
-            else {
-                $val = ref( $def->{default} ) eq 'CODE' ? $def->{default}->($tmp_ctx) : $def->{default};
-            }
-            my $t = $def->{type};
-            if ( $t eq 'bool' ) {
-                $val //= false;
-                $resolved{$k} = coerce_bool( $val, $k );
-            }
-            elsif ( $t eq 'tristate' ) {
-                $val //= 'auto';
-                $resolved{$k} = coerce_tristate( $val, $k );
-            }
-            elsif ( $t eq 'enum' ) {
-                $val //= $def->{values}[0];
-                my %allowed = map { $_ => true } $def->{values}->@*;
-                die "Invalid value '$val' for enum option '$k' (allowed: " . join( ', ', $def->{values}->@* ) . ")\n"
-                    unless defined $val && $allowed{$val};
-                $resolved{$k} = "$val";
-            }
-            elsif ( $t eq 'path' ) {
-                if ( defined $val ) {
-                    die "Path option '$k' must be a non-empty string\n" unless $val =~ /\S/;
-                    $resolved{$k} = "$val";
+
+            my $tmp_ctx = Exotic::Recipe::Context->new(
+                recipe   => $self,
+                abi      => $ctx_abi  // Exotic::Store->detect_abi,
+                host_abi => $host_abi // Exotic::Store->detect_abi,
+            );
+
+            my %resolved;
+            my @all_keys = ($option_ord->@*);
+            push @all_keys, 'build_type' unless exists $option_defs->{build_type};
+
+            for my $k (@all_keys) {
+                my $def = $known{$k};
+                my $val;
+                if (exists $raw_opts->{$k}) {
+                    $val = $raw_opts->{$k};
                 }
                 else {
-                    $resolved{$k} = undef;
+                    $val = ref($def->{default}) eq 'CODE'
+                        ? $def->{default}->($tmp_ctx)
+                        : $def->{default};
+                }
+
+                my $t = $def->{type};
+                if ($t eq 'bool') {
+                    $val //= false;
+                    $resolved{$k} = coerce_bool($val, $k);
+                }
+                elsif ($t eq 'tristate') {
+                    $val //= 'auto';
+                    $resolved{$k} = coerce_tristate($val, $k);
+                }
+                elsif ($t eq 'enum') {
+                    $val //= $def->{values}[0];
+                    my %allowed = map { $_ => true } $def->{values}->@*;
+                    die "Invalid value '$val' for enum option '$k' (allowed: "
+                        . join(', ', $def->{values}->@*) . ")\n"
+                        unless defined $val && $allowed{$val};
+                    $resolved{$k} = "$val";
+                }
+                elsif ($t eq 'path') {
+                    if (defined $val) {
+                        die "Path option '$k' must be a non-empty string\n" unless $val =~ /\S/;
+                        $resolved{$k} = "$val";
+                    }
+                    else {
+                        $resolved{$k} = undef;
+                    }
+                }
+                else {
+                    $resolved{$k} = defined $val ? "$val" : undef;
                 }
             }
-            else {
-                $resolved{$k} = defined $val ? "$val" : undef;
-            }
+            return \%resolved;
         }
-        return \%resolved;
-    }
 
     method select_version ( $spec = undef ) {
         my @all = $self->declared_versions;
