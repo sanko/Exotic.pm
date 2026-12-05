@@ -1,5 +1,5 @@
 use v5.40;
-use experimental qw(class builtin);
+use experimental qw[class builtin];
 
 class Exotic::Build::Context {
     use Config     qw(%Config);
@@ -105,14 +105,17 @@ class Exotic::Build::Context {
 }
 
 class Exotic::Build {
-    use Config          qw(%Config);
-    use File::Basename  qw(basename dirname);
-    use File::Copy      qw(copy);
-    use File::Path      qw(make_path remove_tree);
+    use Config          qw[%Config];
+    use File::Basename  qw[basename dirname];
+    use File::Copy      qw[copy];
+    use File::Path      qw[make_path remove_tree];
+    use Digest::SHA qw[sha256_hex];
     use File::Spec      ();
     use Exotic::Fetch   ();
     use Exotic::Receipt ();
     use Exotic::Store   ();
+    use Exotic::Patch ();
+
     #
     field $store : param : reader = undef;
     field $fetch : param : reader = undef;
@@ -657,12 +660,20 @@ INI
         my $skip_test     = $opts{skip_test}     // false;
         my $force         = $opts{force}         // false;
         my $base_env      = $opts{base_env}      // \%ENV;
+
+        my $effective_rhash = $recipe->recipe_hash // '';
+             if (my @plist = $resolution->patches) {
+                 $effective_rhash = sha256_hex(
+                     join(':', $effective_rhash, map { $_->{sha256} // '' } @plist)
+                 );
+             }
+
         return $store->install(
             name         => $recipe->name,
             version      => $resolution->version,
             kind         => $recipe->kind,
             provider     => ( $opts{provider} // 'recipe' ),
-            recipe_hash  => $recipe->recipe_hash,
+            recipe_hash  => $effective_rhash,
             abi          => $resolution->abi,
             options      => $resolution->options,
             dependencies => $dep_receipts,
@@ -695,6 +706,29 @@ INI
                             depth      => $source->{depth}      // 1
                         );
                     }
+
+
+                    if (my @plist = $resolution->patches) {
+                                         my $patch_dir = defined $source->{subdir}
+                                             ? File::Spec->catdir($src_dir, $source->{subdir})
+                                             : $src_dir;
+
+                                         for my $p (@plist) {
+                                             my $strip = $p->{strip} // 1;
+                                             if (defined $p->{content}) {
+                                                 Exotic::Patch->apply_text($p->{content}, $patch_dir, strip => $strip);
+                                             }
+                                             elsif (defined $p->{path}) {
+                                                 Exotic::Patch->apply_file($p->{path}, $patch_dir, strip => $strip);
+                                             }
+                                             elsif (defined $p->{url}) {
+                                                 my $pf = $fetch->fetch($p->{url}, sha256 => $p->{sha256});
+                                                 Exotic::Patch->apply_file($pf, $patch_dir, strip => $strip);
+                                             }
+                                         }
+                                     }
+
+
                     my $env_map
                         = build_env_map( $base_env, $tool_receipts, $dep_receipts, $resolution->host_abi->{os}, $stage_dir, $final_prefix, $src_dir );
                     my $bctx = Exotic::Build::Context->new(

@@ -233,12 +233,52 @@ class Exotic::Resolver {
     }
 
     # Read-only check: is this spec already satisfied in store or host/sysroot?
-    method probe_satisfied ( $spec, $abi, %opts ) {
-        if ( my $cached = store_matches_spec( $store, $spec, $abi ) ) {
-            return $cached;
+    method probe_satisfied ($spec, $abi, %opts) {
+            if (my $cached = store_matches_spec($store, $spec, $abi)) {
+                return $cached;
+            }
+            if (my $direct = $self->probe_for($abi, %opts)->probe($spec)) {
+                return $direct;
+            }
+    #
+            # Try read-only extsources declared on the recipe (pkgconfig::, cmake::, alien::, system::)
+            if (!$spec->has_provider) {
+                if (my $recipe = $repo->load($spec->name)) {
+                    my $host_abi = $opts{host_abi} // Exotic::Store->detect_abi;
+                    my @exts;
+                    try {
+                        @exts = $recipe->resolve_extsources($abi, $host_abi, $spec->options);
+                    }
+                    catch ($e) { @exts = () };
+    #
+                    my %readonly = map { $_ => true } qw(pkgconfig cmake alien system);
+                    for my $ext (@exts) {
+                        my $ep = $ext->provider // '';
+                        next unless $readonly{$ep};
+
+                        my $q = ($spec->has_version && !$ext->has_version)
+                            ? $ext->with_overrides(version => $spec->version)
+                            : $ext;
+
+                        if ($ep eq 'pkgconfig' || $ep eq 'system') {
+                            my $hit = $self->probe_for($abi, %opts)->probe($q);
+                            return $hit if defined $hit;
+                        }
+                        else {
+                            my $prov;
+                            my $ok = true;
+                            try { $prov = $self->get_provider($ep) } catch ($e) { $ok = false };
+                            next unless $ok && defined $prov && $prov->available;
+                            next if ($abi->{os} ne $host_abi->{os}) && !$prov->supports_cross;
+                            my $hit = $prov->info($q, abi => $abi, sysroot => $opts{sysroot});
+                            return $hit if defined $hit;
+                        }
+                    }
+                }
+            }
+    #
+            return undef;
         }
-        return $self->probe_for( $abi, %opts )->probe($spec);
-    }
 
     # Resolve recipe + flip any tristate 'auto' options based on already-satisfied deps
     method _resolve_recipe_auto ( $recipe, $spec, $abi, $host_abi, %opts ) {

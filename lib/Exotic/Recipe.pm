@@ -1,13 +1,14 @@
 use v5.40;
-use experimental qw(class builtin);
+use experimental qw[class builtin];
 
-package Exotic::Recipe::_Eval;
+package Exotic::Recipe::_Eval{
 
 sub run ($code) {
     local $@;
     eval $code;
     return $@;
 }
+};
 
 class Exotic::Recipe::Context {
     use Config        qw(%Config);
@@ -48,11 +49,16 @@ class Exotic::Recipe::Resolution {
     field $requires_tool : param = [];
     field $recommends    : param = [];
     field $conflicts     : param = [];
+    field $extsources :param = [];
+        field $patches    :param = [];
+
     method options ()       { +{ $options->%* } }
     method requires ()      { $requires->@* }
     method requires_tool () { $requires_tool->@* }
     method recommends ()    { $recommends->@* }
     method conflicts ()     { $conflicts->@* }
+    method extsources () { $extsources->@* }
+    method patches    () { $patches->@* }
 
     method to_info_hash () {
         return {
@@ -71,18 +77,24 @@ class Exotic::Recipe::Resolution {
             requires      => [ map { $_->to_string } $requires->@* ],
             requires_tool => [ map { $_->to_string } $requires_tool->@* ],
             recommends    => [ map { $_->to_string } $recommends->@* ],
-            conflicts     => [ map { $_->to_string } $conflicts->@* ]
+            conflicts     => [ map { $_->to_string } $conflicts->@* ],
+            extsources    => [ map { $_->to_string } $extsources->@* ],
+                        patches       => [ map { +{ $_->%* } }  $patches->@* ]
         };
     }
 }
 
 class Exotic::Recipe {
-    use builtin         qw(is_bool);
-    use Digest::SHA     qw(sha256_hex);
+    use builtin         qw[is_bool];
+    use Digest::SHA     qw[sha256_hex];
+    use File::Basename qw[dirname];
+
     use File::Spec      ();
     use Exotic::Version ();
     use Exotic::Spec    ();
     use Exotic::Store   ();
+
+    #
     my %VALID_KINDS   = map { $_ => true } qw(library header_only binary toolchain meta);
     my %VALID_OPT_T   = map { $_ => true } qw(bool tristate enum path string);
     my %VALID_DRIVERS = map { $_ => true } qw(archive binary header_only cmake meson autotools make cargo zig custom);
@@ -90,6 +102,7 @@ class Exotic::Recipe {
     my %BY_PACKAGE;
     my %BY_FILE;
     my $SANDBOX_SEQ = 0;
+    #
     field $package     : param : reader = undef;
     field $file        : param : reader = undef;
     field $recipe_hash : param : reader = undef;
@@ -107,6 +120,9 @@ class Exotic::Recipe {
     field $version_ord : param = [];
     field $prereqs     : param = { requires => [], requires_tool => [], recommends => [], conflicts => [] };
     field $hooks       : param = {};
+    field $extsources :param = [];
+    field $patches    :param = [];
+    #
     my sub coerce_bool ( $val, $opt_name ) {
         return $val ? true : false if is_bool($val);
         return true                if defined $val && $val =~ /\A(?:1|true|yes|on)\z/i;
@@ -199,8 +215,11 @@ class Exotic::Recipe {
         *{"${caller}::github_archive"} = sub (%o) { $recipe->make_github_archive(%o) };
         *{"${caller}::option"}         = sub ( $opt_name, %spec ) { $recipe->add_option( $opt_name, %spec ) };
         *{"${caller}::version"}        = sub ( $ver,      $src ) { $recipe->add_version( $ver, $src ) };
-
-        for my $ptype (qw(requires requires_tool recommends conflicts)) {
+        *{"${caller}::extsources"} = sub (@args) { $recipe->add_extsources(@args) };
+        *{"${caller}::patch"}      = sub ($ver_pat, $src, %o) { $recipe->add_patch($ver_pat, $src, %o) };
+        *{"${caller}::patches"}    = sub ($ver_pat, $src, %o) { $recipe->add_patch($ver_pat, $src, %o) };
+        #
+        for my $ptype (qw[requires requires_tool recommends conflicts]) {
             *{"${caller}::$ptype"} = sub ( $spec, %args ) {
                 $recipe->add_prereq( $ptype, $spec, %args );
             };
@@ -323,31 +342,29 @@ class Exotic::Recipe {
         return $self;
     }
 
-    method hooks ($step) {
-        return ( $hooks->{$step} // [] )->@*;
-    }
+    method hooks ($step) {          ( $hooks->{$step} // [] )->@*    }
     method resolve_options ($raw_opts = {}, $ctx_abi = undef, $host_abi = undef) {
             # Allow standard built-in options even if the recipe didn't explicitly declare them
             my %known = (
                 build_type => { name => 'build_type', type => 'string', default => 'Release' },
                 $option_defs->%*,
             );
-
+#
             for my $k (sort keys $raw_opts->%*) {
                 die "Unknown option '$k' for recipe '" . ($name // '<unnamed>') . "'\n"
                     unless exists $known{$k};
             }
-
+#
             my $tmp_ctx = Exotic::Recipe::Context->new(
                 recipe   => $self,
                 abi      => $ctx_abi  // Exotic::Store->detect_abi,
                 host_abi => $host_abi // Exotic::Store->detect_abi,
             );
-
+#
             my %resolved;
             my @all_keys = ($option_ord->@*);
             push @all_keys, 'build_type' unless exists $option_defs->{build_type};
-
+#
             for my $k (@all_keys) {
                 my $def = $known{$k};
                 my $val;
@@ -359,7 +376,7 @@ class Exotic::Recipe {
                         ? $def->{default}->($tmp_ctx)
                         : $def->{default};
                 }
-
+#
                 my $t = $def->{type};
                 if ($t eq 'bool') {
                     $val //= false;
@@ -392,7 +409,64 @@ class Exotic::Recipe {
             }
             return \%resolved;
         }
+        method add_extsources (@args) {
+             my $when;
+             if (@args >= 2 && defined($args[-2]) && !ref($args[-2]) && $args[-2] eq 'when') {
+                 $when = pop @args;
+                 pop @args;
+             }
+             for my $raw (@args) {
+                 my $spec = $raw isa Exotic::Spec ? $raw : Exotic::Spec->parse($raw);
+                 die "extsources entry '$raw' must specify a provider:: prefix\n"
+                     unless $spec->has_provider;
+                 push $extsources->@*, { spec => $spec, when => $when };
+             }
+             return $self;
+         }
 
+         method add_patch ($ver_pat, $src, %opts) {
+             die "Patch version pattern must be non-empty\n"
+                 unless defined $ver_pat && $ver_pat =~ /\S/;
+             my $constraint = ($ver_pat eq '*')
+                 ? undef
+                 : Exotic::Version::Constraint->parse($ver_pat);
+        #
+             my @entries = ref($src) eq 'ARRAY' ? $src->@* : ($src);
+             for my $e (@entries) {
+                 my %p = ref($e) eq 'HASH' ? $e->%* : (path => $e);
+                 $p{strip} //= $opts{strip} // 1;
+                 $p{when}  //= $opts{when};
+                 die "Patch entry requires 'url', 'path', or 'content'\n"
+                     unless defined($p{url}) || defined($p{path}) || defined($p{content});
+        #
+                 push $patches->@*, {
+                     ver_pattern => $ver_pat,
+                     constraint  => $constraint,
+                     spec        => \%p,
+                 };
+             }
+             return $self;
+         }
+
+         method resolve_extsources ($abi = undef, $host_abi = undef, $raw_opts = {}) {
+             my $eff_abi  = $abi      // Exotic::Store->detect_abi;
+             my $eff_host = $host_abi // Exotic::Store->detect_abi;
+             my $resolved_opts = $self->resolve_options($raw_opts, $eff_abi, $eff_host);
+        #
+             my $ctx = Exotic::Recipe::Context->new(
+                 recipe   => $self,
+                 abi      => $eff_abi,
+                 host_abi => $eff_host,
+                 options  => $resolved_opts,
+             );
+        #
+             my @out;
+             for my $entry ($extsources->@*) {
+                 next unless eval_when($entry->{when}, $ctx);
+                 push @out, $entry->{spec};
+             }
+             return @out;
+         }
     method select_version ( $spec = undef ) {
         my @all = $self->declared_versions;
         if ( defined $spec && $spec->has_version ) {
@@ -455,7 +529,7 @@ class Exotic::Recipe {
             options  => $resolved_opts
         );
         my %eval_prereqs;
-        for my $ptype (qw(requires requires_tool recommends conflicts)) {
+        for my $ptype (qw[requires requires_tool recommends conflicts]) {
             my @list;
             for my $entry ( $prereqs->{$ptype}->@* ) {
                 next unless eval_when( $entry->{when}, $full_ctx );
@@ -463,6 +537,39 @@ class Exotic::Recipe {
             }
             $eval_prereqs{$ptype} = \@list;
         }
+
+        my @eval_ext;
+             for my $entry ($extsources->@*) {
+                 next unless eval_when($entry->{when}, $full_ctx);
+                 push @eval_ext, $entry->{spec};
+             }
+
+             my @eval_patches;
+             my $base_dir = defined($file) ? dirname($file) : undef;
+             for my $pe ($patches->@*) {
+                 if (defined $pe->{constraint}) {
+                     next unless $ver !~ /\A#/ && $pe->{constraint}->satisfies($ver);
+                 }
+                 next unless eval_when($pe->{spec}{when}, $full_ctx);
+
+                 my %ps = $pe->{spec}->%*;
+                 delete $ps{when};
+                 if (defined $ps{path} && defined $base_dir && !File::Spec->file_name_is_absolute($ps{path})) {
+                     $ps{path} = File::Spec->canonpath(File::Spec->catfile($base_dir, $ps{path}));
+                 }
+                 if (defined $ps{path} && -f $ps{path} && !defined $ps{sha256}) {
+                     open my $pfh, '<:raw', $ps{path} or die "Cannot read patch '$ps{path}': $!\n";
+                     local $/;
+                     $ps{sha256} = sha256_hex(<$pfh> // '');
+                     close $pfh;
+                 }
+                 elsif (defined $ps{content} && !defined $ps{sha256}) {
+                     $ps{sha256} = sha256_hex($ps{content});
+                 }
+                 push @eval_patches, \%ps;
+             }
+
+
         return Exotic::Recipe::Resolution->new(
             recipe        => $self,
             abi           => $abi,
@@ -474,7 +581,8 @@ class Exotic::Recipe {
             requires      => $eval_prereqs{requires},
             requires_tool => $eval_prereqs{requires_tool},
             recommends    => $eval_prereqs{recommends},
-            conflicts     => $eval_prereqs{conflicts}
+            conflicts     => $eval_prereqs{conflicts},
+            extsources => \@eval_ext, patches => \@eval_patches
         );
     }
 }

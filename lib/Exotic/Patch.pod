@@ -1,0 +1,43 @@
+=encoding utf8
+
+=head1 NAME
+
+Exotic::Patch - Zero-prerequisite pure-Perl unified diff parser and applier
+
+=head1 SYNOPSIS
+
+    use v5.40;
+    use Exotic::Patch ();
+
+    Exotic::Patch->apply_file('fix-mingw.patch', $src_dir, strip => 1);
+    Exotic::Patch->apply_text($diff_string, $src_dir);
+
+=head1 DESCRIPTION
+
+B<Exotic::Patch> applies unified diffs (C<diff -u> / C<git diff>) in pure Perl
+without requiring external C<patch> or C<git> binaries. Supports multi-file
+patches, multi-hunk offset adjustments, file creation (C</dev/null>), file
+deletion, C<-pN> path stripping, and path-traversal rejection.
+
+=head1 CLASS METHODS
+
+=head2 parse
+
+    my $file_patches = Exotic::Patch->parse($diff_text);
+
+Parses unified diff text into structured per-file hunk lists.
+
+=head2 apply_text / apply_file
+
+    my @modified = Exotic::Patch->apply_text($diff_text, $target_dir, strip => 1);
+    my @modified = Exotic::Patch->apply_file($patch_path, $target_dir, strip => 1);
+
+Applies the patch into C<$target_dir> and returns the list of modified
+relative file paths. Dies cleanly if a hunk fails to match or if any path
+attempts C<..> traversal.
+
+=head1 SEE ALSO
+
+L<Exotic::Recipe>, L<Exotic::Build>
+
+=cut
