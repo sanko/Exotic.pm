@@ -15,9 +15,10 @@ class Exotic::Resolver {
     use Exotic::Spec     ();
     use Exotic::Store    ();
     use Exotic::Version  ();
-    #
+
     my %PROVIDER_CLASSES = (
         xrepo      => 'Exotic::Provider::Xrepo',
+        xmake      => 'Exotic::Provider::Xrepo',
         vcpkg      => 'Exotic::Provider::Vcpkg',
         apt        => 'Exotic::Provider::Apt',
         brew       => 'Exotic::Provider::Brew',
@@ -34,87 +35,111 @@ class Exotic::Resolver {
         yum        => 'Exotic::Provider::Dnf',
         apk        => 'Exotic::Provider::Apk',
         zypper     => 'Exotic::Provider::Zypper',
-        cargo => 'Exotic::Provider::Cargo',
-            go    => 'Exotic::Provider::Go',
-            uv    => 'Exotic::Provider::Uv',
-            pip   => 'Exotic::Provider::Uv',
-            npm   => 'Exotic::Provider::Npm',
-            bun   => 'Exotic::Provider::Npm',winget => 'Exotic::Provider::Winget',
-                pkg    => 'Exotic::Provider::Pkg',
-                nuget  => 'Exotic::Provider::Nuget',
-                nix    => 'Exotic::Provider::Nix',
+        cargo      => 'Exotic::Provider::Cargo',
+        go         => 'Exotic::Provider::Go',
+        uv         => 'Exotic::Provider::Uv',
+        pip        => 'Exotic::Provider::Uv',
+        npm        => 'Exotic::Provider::Npm',
+        bun        => 'Exotic::Provider::Npm',
+        winget     => 'Exotic::Provider::Winget',
+        pkg        => 'Exotic::Provider::Pkg',
+        nuget      => 'Exotic::Provider::Nuget',
+        nix        => 'Exotic::Provider::Nix',
     );
-    #
+
     field $store             : param : reader = undef;
     field $repo              : param : reader = undef;
     field $build             : param : reader = undef;
-    field $probe_factory     : param = undef;
-    field $providers         : param = {};
-    field $sandbox_providers : param = undef;
-    field $dist_dirs         : param = undef;
-    #
+    field $probe_factory     : param          = undef;
+    field $providers         : param          = {};
+    field $sandbox_providers : param          = undef;
+    field $dist_dirs         : param          = undef;
+
     ADJUST {
         $store //= Exotic::Store->new;
         $repo  //= Exotic::Repo->new;
         $build //= Exotic::Build->new( store => $store );
-        #
+
         if ( !defined $sandbox_providers ) {
-            $sandbox_providers = $ENV{EXOTIC_PROVIDERS} ? [ split /,/, $ENV{EXOTIC_PROVIDERS} ] : [qw(recipe xrepo vcpkg)];
+            $sandbox_providers = $ENV{EXOTIC_PROVIDERS}
+                ? [ split /,/, $ENV{EXOTIC_PROVIDERS} ]
+                : [qw(recipe xrepo vcpkg)];
         }
         else {
             $sandbox_providers = [ $sandbox_providers->@* ];
         }
         $providers = { $providers->%* };
     }
+
     my sub to_spec ( $target, %opts ) {
         my %ov;
-        for my $k (qw(provider version with without opts)) {
+        for my $k (qw(provider version with without opts components)) {
             $ov{$k} = $opts{$k} if defined $opts{$k};
         }
-        return $target isa Exotic::Spec ? ( %ov ? $target->with_overrides(%ov) : $target ) : Exotic::Spec->parse( $target, %ov );
+        return $target isa Exotic::Spec
+            ? ( %ov ? $target->with_overrides(%ov) : $target )
+            : Exotic::Spec->parse( $target, %ov );
     }
+
     my sub resolve_target_abi (%opts) {
         return Exotic::Store->parse_target( $opts{target} ) if defined $opts{target};
         return $opts{abi}                                   if defined $opts{abi};
         return Exotic::Store->detect_abi;
     }
+
     my sub expand_dist_candidates (@bases) {
         my @dirs;
         for my $b (@bases) {
             next unless defined $b && $b ne '' && -d $b;
-            for my $sub ( File::Spec->catdir( $b, 'recipes' ), File::Spec->catdir( $b, 'share', 'recipes' ), $b ) {
+            for my $sub (
+                File::Spec->catdir( $b, 'recipes' ),
+                File::Spec->catdir( $b, 'share', 'recipes' ),
+                $b,
+            ) {
                 push @dirs, File::Spec->canonpath($sub) if -d $sub;
             }
         }
         return @dirs;
     }
+
     my sub merge_specs ( $a, $b ) {
         my $ver = $a->version;
         if ( defined $b->version ) {
             $ver = defined $ver ? $ver->and( $b->version ) : $b->version;
         }
-        #
+
         my $opts_a = $a->options;
         my $opts_b = $b->options;
         my %merged = $opts_a->%*;
-        #
-        for my ( $k, $vb )( $opts_b->%* ) {
+
+        for my ( $k, $vb ) ( $opts_b->%* ) {
             if ( exists $merged{$k} ) {
                 my $va   = $merged{$k};
-                my $same = ( is_bool($va) && is_bool($vb) ) ? ( !!$va == !!$vb ) : ( "$va" eq "$vb" );
-                die "Dependency conflict on '" . $a->name . "': option '$k' cannot be both '$va' and '$vb'\n" unless $same;
+                my $same = ( is_bool($va) && is_bool($vb) )
+                    ? ( !!$va == !!$vb )
+                    : ( "$va" eq "$vb" );
+                die "Dependency conflict on '" . $a->name . "': option '$k' cannot be both '$va' and '$vb'\n"
+                    unless $same;
             }
             else {
                 $merged{$k} = $vb;
             }
         }
-        #
-        return $a->with_overrides( version => $ver, opts => \%merged );
+
+        my %seen_c;
+        my @merged_comp = grep { !$seen_c{$_}++ } ( $a->components, $b->components );
+
+        return $a->with_overrides(
+            version => $ver,
+            opts    => \%merged,
+            ( @merged_comp ? ( components => \@merged_comp ) : () ),
+        );
     }
+
     my sub store_matches_spec ( $store, $spec, $abi ) {
         my @candidates = $store->list( name => $spec->name );
         return undef unless @candidates;
-        #
+
         my @matching;
         for my $r (@candidates) {
             next if defined( $r->abi_key ) && $r->abi_key ne $store->abi_key( $abi, $r->kind );
@@ -123,7 +148,7 @@ class Exotic::Resolver {
             }
             my $opts_ok = true;
             my $ropts   = $r->options;
-            for my ( $k, $v )( $spec->options->%* ) {
+            for my ( $k, $v ) ( $spec->options->%* ) {
                 next unless exists $ropts->{$k};
                 if ( is_bool($v) && is_bool( $ropts->{$k} ) ) {
                     $opts_ok = false if !!$v != !!$ropts->{$k};
@@ -134,9 +159,11 @@ class Exotic::Resolver {
             }
             push @matching, $r if $opts_ok;
         }
-        #
+
         return undef unless @matching;
-        @matching = sort { Exotic::Version::compare( $b->version // '0', $a->version // '0' ) } @matching;
+        @matching = sort {
+            Exotic::Version::compare( $b->version // '0', $a->version // '0' )
+        } @matching;
         return $matching[0];
     }
 
@@ -144,10 +171,13 @@ class Exotic::Resolver {
         return expand_dist_candidates( $opts{dist_dir} )       if defined $opts{dist_dir};
         return $dist_dirs->@*                                  if defined $dist_dirs;
         return expand_dist_candidates( $ENV{EXOTIC_DIST_DIR} ) if defined $ENV{EXOTIC_DIST_DIR};
-        #
+
         my @candidates;
         my $cwd = getcwd();
-        for my $sub ( File::Spec->catdir( $cwd, 'recipes' ), File::Spec->catdir( $cwd, 'share', 'recipes' ) ) {
+        for my $sub (
+            File::Spec->catdir( $cwd, 'recipes' ),
+            File::Spec->catdir( $cwd, 'share', 'recipes' ),
+        ) {
             push @candidates, File::Spec->canonpath($sub) if -d $sub;
         }
 
@@ -157,10 +187,13 @@ class Exotic::Resolver {
             my ( $pkg, $file ) = @frame[ 0, 1 ];
             next if $pkg =~ /\AExotic(?:::|\z)/;
             next unless defined $file && -f $file;
-            #
+
             my $cur = File::Spec->canonpath( dirname($file) );
             for ( 1 .. 6 ) {
-                for my $sub ( File::Spec->catdir( $cur, 'recipes' ), File::Spec->catdir( $cur, 'share', 'recipes' ) ) {
+                for my $sub (
+                    File::Spec->catdir( $cur, 'recipes' ),
+                    File::Spec->catdir( $cur, 'share', 'recipes' ),
+                ) {
                     my $canon = File::Spec->canonpath($sub);
                     push @candidates, $canon if -d $canon && !grep { $_ eq $canon } @candidates;
                 }
@@ -170,49 +203,54 @@ class Exotic::Resolver {
             }
             last;
         }
-        #
+
         return @candidates;
     }
 
     method known_providers () {
-    return qw(recipe xrepo vcpkg conda conan scoop github cargo go uv npm nuget nix cmake alien apt brew pacman dnf apk zypper winget pkg);
+        return qw(
+            recipe xrepo vcpkg conda conan scoop github
+            cargo go uv npm nuget nix
+            cmake alien
+            apt brew pacman dnf apk zypper winget pkg
+        );
     }
 
     method list_providers (%opts) {
         my $host_abi  = $opts{host_abi} // Exotic::Store->detect_abi;
         my $target_os = $opts{os}       // ( defined $opts{target} ? Exotic::Store->parse_target( $opts{target} )->{os} : $host_abi->{os} );
         my $show_all  = $opts{all}      // false;
+
         my @out;
         for my $id ( $self->known_providers ) {
             if ( $id eq 'recipe' ) {
-                push @out,
-                    {
+                push @out, {
                     id              => 'recipe',
                     available       => true,
                     supported_on_os => true,
                     supported_oses  => [],
                     system_mutating => false,
-                    supports_cross  => true
-                    };
+                    supports_cross  => true,
+                };
                 next;
             }
+
             my $p;
             my $ok = true;
-            try { $p = $self->get_provider($id) } catch ($e) {
-                $ok = false
-            };
+            try { $p = $self->get_provider($id) } catch ($e) { $ok = false };
             next unless $ok && defined $p;
+
             my $os_ok = $p->supports_os($target_os);
             next if !$show_all && !$os_ok;
-            push @out,
-                {
+
+            push @out, {
                 id              => $p->id,
                 available       => ( $os_ok && $p->available ) ? true : false,
                 supported_on_os => $os_ok                      ? true : false,
                 supported_oses  => [ $p->supported_oses ],
                 system_mutating => $p->is_system_mutating ? true : false,
-                supports_cross  => $p->supports_cross     ? true : false
-                };
+                supports_cross  => $p->supports_cross     ? true : false,
+            };
         }
         return @out;
     }
@@ -229,68 +267,71 @@ class Exotic::Resolver {
         if ( ref($probe_factory) eq 'CODE' ) {
             return $probe_factory->( $abi, %opts );
         }
-        return Exotic::Probe->new( os => $abi->{os}, arch => $abi->{arch}, sysroot => $opts{sysroot} );
+        return Exotic::Probe->new(
+            os      => $abi->{os},
+            arch    => $abi->{arch},
+            sysroot => $opts{sysroot},
+        );
     }
 
-    # Read-only check: is this spec already satisfied in store or host/sysroot?
-    method probe_satisfied ($spec, $abi, %opts) {
-            if (my $cached = store_matches_spec($store, $spec, $abi)) {
-                return $cached;
-            }
-            if (my $direct = $self->probe_for($abi, %opts)->probe($spec)) {
-                return $direct;
-            }
-    #
-            # Try read-only extsources declared on the recipe (pkgconfig::, cmake::, alien::, system::)
-            if (!$spec->has_provider) {
-                if (my $recipe = $repo->load($spec->name)) {
-                    my $host_abi = $opts{host_abi} // Exotic::Store->detect_abi;
-                    my @exts;
-                    try {
-                        @exts = $recipe->resolve_extsources($abi, $host_abi, $spec->options);
+    # Read-only check: is this spec already satisfied in store, host/sysroot, or read-only extsources?
+    method probe_satisfied ( $spec, $abi, %opts ) {
+        if ( my $cached = store_matches_spec( $store, $spec, $abi ) ) {
+            return $cached;
+        }
+        if ( my $direct = $self->probe_for( $abi, %opts )->probe($spec) ) {
+            return $direct;
+        }
+
+        if ( !$spec->has_provider ) {
+            if ( my $recipe = $repo->load( $spec->name ) ) {
+                my $host_abi = $opts{host_abi} // Exotic::Store->detect_abi;
+                my @exts;
+                try {
+                    @exts = $recipe->resolve_extsources( $abi, $host_abi, $spec->options );
+                }
+                catch ($e) { @exts = () };
+
+                my %readonly = map { $_ => true } qw(pkgconfig cmake alien system);
+                for my $ext (@exts) {
+                    my $ep = $ext->provider // '';
+                    next unless $readonly{$ep};
+
+                    my $q = ( $spec->has_version && !$ext->has_version )
+                        ? $ext->with_overrides( version => $spec->version )
+                        : $ext;
+
+                    if ( $ep eq 'pkgconfig' || $ep eq 'system' ) {
+                        my $hit = $self->probe_for( $abi, %opts )->probe($q);
+                        return $hit if defined $hit;
                     }
-                    catch ($e) { @exts = () };
-    #
-                    my %readonly = map { $_ => true } qw(pkgconfig cmake alien system);
-                    for my $ext (@exts) {
-                        my $ep = $ext->provider // '';
-                        next unless $readonly{$ep};
-
-                        my $q = ($spec->has_version && !$ext->has_version)
-                            ? $ext->with_overrides(version => $spec->version)
-                            : $ext;
-
-                        if ($ep eq 'pkgconfig' || $ep eq 'system') {
-                            my $hit = $self->probe_for($abi, %opts)->probe($q);
-                            return $hit if defined $hit;
-                        }
-                        else {
-                            my $prov;
-                            my $ok = true;
-                            try { $prov = $self->get_provider($ep) } catch ($e) { $ok = false };
-                            next unless $ok && defined $prov && $prov->available;
-                            next if ($abi->{os} ne $host_abi->{os}) && !$prov->supports_cross;
-                            my $hit = $prov->info($q, abi => $abi, sysroot => $opts{sysroot});
-                            return $hit if defined $hit;
-                        }
+                    else {
+                        my $prov;
+                        my $ok = true;
+                        try { $prov = $self->get_provider($ep) } catch ($e) { $ok = false };
+                        next unless $ok && defined $prov && $prov->available;
+                        next if ( $abi->{os} ne $host_abi->{os} ) && !$prov->supports_cross;
+                        my $hit = $prov->info( $q, abi => $abi, sysroot => $opts{sysroot} );
+                        return $hit if defined $hit;
                     }
                 }
             }
-    #
-            return undef;
         }
+
+        return undef;
+    }
 
     # Resolve recipe + flip any tristate 'auto' options based on already-satisfied deps
     method _resolve_recipe_auto ( $recipe, $spec, $abi, $host_abi, %opts ) {
         my $res = $recipe->resolve( spec => $spec, abi => $abi, host_abi => $host_abi );
-        #
+
         my $schema   = $recipe->option_schema;
         my $cur_opts = $res->options;
         my %overrides;
-        #
+
         for my $k ( sort keys $schema->%* ) {
             next unless $schema->{$k}{type} eq 'tristate' && ( $cur_opts->{$k} // '' ) eq 'auto';
-            #
+
             my $should_enable = false;
             for my $req ( $res->requires ) {
                 if ( $req->name eq $k ) {
@@ -300,8 +341,10 @@ class Exotic::Resolver {
             }
             $overrides{$k} = $should_enable ? 'on' : 'off';
         }
-        #
-        return %overrides ? $recipe->resolve( spec => $spec, abi => $abi, host_abi => $host_abi, options => \%overrides ) : $res;
+
+        return %overrides
+            ? $recipe->resolve( spec => $spec, abi => $abi, host_abi => $host_abi, options => \%overrides )
+            : $res;
     }
 
     # Plan target recipe dependency DAG, unifying versions/options and checking conflicts/cycles
@@ -311,19 +354,19 @@ class Exotic::Resolver {
         my %visiting;
         my %visited;
         my @topo;
-        #
+
         my $visit;
         $visit = sub ( $name, $stack ) {
             if ( $visiting{$name} ) {
                 die "Circular dependency detected: " . join( ' -> ', @$stack, $name ) . "\n";
             }
             return if $visited{$name};
-            #
+
             $visiting{$name} = true;
             my $spec    = $specs{$name};
             my $is_root = ( $name eq $root_spec->name );
             my $p_id    = $spec->provider // '';
-            #
+
             if ( !( $is_root && $opts{force} ) && $p_id ne 'recipe' && $p_id ne 'dist' ) {
                 if ( defined $self->probe_satisfied( $spec, $abi, %opts ) ) {
                     $visiting{$name} = false;
@@ -332,9 +375,11 @@ class Exotic::Resolver {
                     return;
                 }
             }
-            #
-            my $recipe = $p_id eq 'dist' ? $repo->load_from_dirs( $name, $self->_resolve_dist_dirs(%opts) ) : $repo->load($name);
-            #
+
+            my $recipe = $p_id eq 'dist'
+                ? $repo->load_from_dirs( $name, $self->_resolve_dist_dirs(%opts) )
+                : $repo->load($name);
+
             if ( !$recipe ) {
                 die "Bundled dist recipe '$name' not found in dist\n" if $p_id eq 'dist';
                 $visiting{$name} = false;
@@ -342,10 +387,10 @@ class Exotic::Resolver {
                 push @topo, $name;
                 return;
             }
-            #
+
             my $res = $self->_resolve_recipe_auto( $recipe, $spec, $abi, $host_abi, %opts );
             $res_map{$name} = $res;
-            #
+
             for my $dep_spec ( $res->requires ) {
                 my $dn = $dep_spec->name;
                 if ( exists $specs{$dn} ) {
@@ -360,14 +405,14 @@ class Exotic::Resolver {
                 }
                 $visit->( $dn, [ @$stack, $name ] );
             }
-            #
+
             $visiting{$name} = false;
             $visited{$name}  = true;
             push @topo, $name;
         };
-        #
+
         $visit->( $root_spec->name, [] );
-        #
+
         for my $name (@topo) {
             my $res = $res_map{$name} // next;
             for my $c ( $res->conflicts ) {
@@ -379,7 +424,7 @@ class Exotic::Resolver {
                 }
             }
         }
-        #
+
         return ( \@topo, \%specs, \%res_map );
     }
 
@@ -388,34 +433,82 @@ class Exotic::Resolver {
         my $host_abi = $opts{host_abi} // Exotic::Store->detect_abi;
         my $abi      = resolve_target_abi(%opts);
         my $prov_id  = $spec->provider;
-        #
+
         if ( defined $prov_id && $prov_id ne 'recipe' && $prov_id ne 'dist' ) {
             if ( $prov_id eq 'pkgconfig' ) {
-                my $r = $self->probe_for( $abi, %opts )->probe_pkgconfig($spec) // die "Package '" . $spec->to_string . "' not found via pkgconfig\n";
+                my $r = $self->probe_for( $abi, %opts )->probe_pkgconfig($spec)
+                    // die "Package '" . $spec->to_string . "' not found via pkgconfig\n";
                 return { source => 'system', provider => 'pkgconfig', installed => true, receipt => $r->to_hash };
             }
             if ( $prov_id eq 'system' ) {
-                my $r = $self->probe_for( $abi, %opts )->probe($spec) // die "Package '" . $spec->to_string . "' not found on system\n";
+                my $r = $self->probe_for( $abi, %opts )->probe($spec)
+                    // die "Package '" . $spec->to_string . "' not found on system\n";
                 return { source => 'system', provider => $r->provider, installed => true, receipt => $r->to_hash };
             }
             my $p = $self->get_provider($prov_id);
             die "Provider '$prov_id' is not available\n" unless $p->available;
-            my $r = $p->info( $spec, abi => $abi ) // die "Package '" . $spec->to_string . "' not found in provider '$prov_id'\n";
+            my $r = $p->info( $spec, abi => $abi, %opts )
+                // die "Package '" . $spec->to_string . "' not found in provider '$prov_id'\n";
             return { source => $r->source, provider => $prov_id, installed => false, receipt => $r->to_hash };
         }
-        #
+
         if ( !defined $prov_id ) {
             if ( my $cached = store_matches_spec( $store, $spec, $abi ) ) {
-                return { source => 'sandbox', provider => $cached->provider, installed => true, receipt => $cached->to_hash };
+                my $eff = $spec->has_components ? $cached->for_components( $spec->components ) : $cached;
+                my %out = (
+                    name      => $eff->name,
+                    version   => $eff->version,
+                    source    => 'sandbox',
+                    provider  => $eff->provider,
+                    installed => true,
+                    receipt   => $eff->to_hash,
+                    abi       => $abi,
+                    ( $spec->has_components ? ( requested_components => [ $spec->components ] ) : () ),
+                );
+                if ( my $recipe = $repo->load( $spec->name ) ) {
+                    my $res  = $self->_resolve_recipe_auto( $recipe, $spec, $abi, $host_abi, %opts );
+                    my $meta = $res->to_info_hash;
+                    if ( !$spec->has_components && ( my @def_comp = $recipe->default_components ) ) {
+                        $eff          = $cached->for_components(@def_comp);
+                        $out{receipt} = $eff->to_hash;
+                    }
+                    %out = (
+                        %$meta, %out,
+                        source_info => $meta->{source},
+                        options     => $eff->options,
+                        ( $eff->active_components ? ( libs => [ $eff->libs ], defines => [ $eff->defines ] ) : () ),
+                    );
+                }
+                return \%out;
             }
             if ( my $sys = $self->probe_for( $abi, %opts )->probe($spec) ) {
-                return { source => 'system', provider => $sys->provider, installed => true, receipt => $sys->to_hash };
+                my %out = (
+                    name      => $sys->name,
+                    version   => $sys->version,
+                    source    => 'system',
+                    provider  => $sys->provider,
+                    installed => true,
+                    receipt   => $sys->to_hash,
+                    abi       => $abi,
+                );
+                if ( my $recipe = $repo->load( $spec->name ) ) {
+                    my $res  = $self->_resolve_recipe_auto( $recipe, $spec, $abi, $host_abi, %opts );
+                    my $meta = $res->to_info_hash;
+                    %out = (
+                        %$meta, %out,
+                        source_info => $meta->{source},
+                        version     => ( $sys->version // $meta->{version} ),
+                    );
+                }
+                return \%out;
             }
         }
-        #
+
         my $is_dist = ( $prov_id // '' ) eq 'dist';
-        my $recipe  = $is_dist ? $repo->load_from_dirs( $spec->name, $self->_resolve_dist_dirs(%opts) ) : $repo->load( $spec->name );
-        #
+        my $recipe  = $is_dist
+            ? $repo->load_from_dirs( $spec->name, $self->_resolve_dist_dirs(%opts) )
+            : $repo->load( $spec->name );
+
         if ($recipe) {
             my $res  = $self->_resolve_recipe_auto( $recipe, $spec, $abi, $host_abi, %opts );
             my $info = $res->to_info_hash;
@@ -425,32 +518,43 @@ class Exotic::Resolver {
                 kind        => $recipe->kind,
                 recipe_hash => $recipe->recipe_hash,
                 abi         => $res->abi,
-                options     => $res->options
+                options     => $res->options,
             );
-            $info->{provider}  = $is_dist       ? 'dist' : 'recipe';
-            $info->{installed} = defined($slot) ? true   : false;
-            $info->{receipt}   = $slot->to_hash if defined $slot;
+            $info->{provider}    = $is_dist ? 'dist' : 'recipe';
+            $info->{installed}   = defined($slot) ? true : false;
+            $info->{source_info} = $info->{source};
+            $info->{receipt}     = $slot->to_hash if defined $slot;
+
+            if ( $spec->has_components && defined $info->{receipt} ) {
+                my $r    = Exotic::Receipt->from_hash( $info->{receipt} );
+                my $proj = $r->for_components( $spec->components );
+                $info->{receipt}              = $proj->to_hash;
+                $info->{libs}                 = [ $proj->libs ];
+                $info->{defines}              = [ $proj->defines ];
+                $info->{requested_components} = [ $spec->components ];
+            }
+            elsif ( $spec->has_components ) {
+                $info->{requested_components} = [ $spec->components ];
+            }
             return $info;
         }
-        #
+
         die "Bundled dist recipe '" . $spec->name . "' not found in dist\n" if $is_dist;
         die "Recipe '" . $spec->name . "' not found\n"                      if ( $prov_id // '' ) eq 'recipe';
-        #
+
         for my $pid ( $sandbox_providers->@*, qw(apt brew) ) {
             next if $pid eq 'recipe';
             my $p;
             my $loaded = true;
-            try { $p = $self->get_provider($pid) } catch ($e) {
-                $loaded = false
-            };
+            try { $p = $self->get_provider($pid) } catch ($e) { $loaded = false };
             next unless $loaded && defined $p;
             next unless $p->available;
             next if ( $abi->{os} ne $host_abi->{os} ) && !$p->supports_cross;
-            if ( my $r = $p->info( $spec, abi => $abi ) ) {
+            if ( my $r = $p->info( $spec, abi => $abi, %opts ) ) {
                 return { source => $r->source, provider => $pid, installed => false, receipt => $r->to_hash };
             }
         }
-        #
+
         die "Package '" . $spec->to_string . "' not found\n";
     }
 
@@ -463,10 +567,12 @@ class Exotic::Resolver {
         # 1. Explicit non-recipe, non-dist providers (system locators or third-party managers)
         if ( defined $prov_id && $prov_id ne 'recipe' && $prov_id ne 'dist' ) {
             if ( $prov_id eq 'pkgconfig' ) {
-                return $self->probe_for( $abi, %opts )->probe_pkgconfig($spec) // die "Package '" . $spec->to_string . "' not found via pkgconfig\n";
+                return $self->probe_for( $abi, %opts )->probe_pkgconfig($spec)
+                    // die "Package '" . $spec->to_string . "' not found via pkgconfig\n";
             }
             if ( $prov_id eq 'system' ) {
-                return $self->probe_for( $abi, %opts )->probe($spec) // die "Package '" . $spec->to_string . "' not found on system\n";
+                return $self->probe_for( $abi, %opts )->probe($spec)
+                    // die "Package '" . $spec->to_string . "' not found on system\n";
             }
             my $p = $self->get_provider($prov_id);
             die "Provider '$prov_id' is not available\n" unless $p->available;
@@ -480,6 +586,15 @@ class Exotic::Resolver {
         if ( !defined($prov_id) && !$opts{force} ) {
             if ( my $cached = store_matches_spec( $store, $spec, $abi ) ) {
                 $store->add_root($cached) if $opts{pin} // true;
+                if ( $spec->has_components ) {
+                    return $cached->for_components( $spec->components );
+                }
+                elsif ( $cached->has_components ) {
+                    if ( my $rec = $repo->load( $spec->name ) ) {
+                        my @def_comp = $rec->default_components;
+                        return $cached->for_components(@def_comp) if @def_comp;
+                    }
+                }
                 return $cached;
             }
             if ( my $sys = $self->probe_for( $abi, %opts )->probe($spec) ) {
@@ -489,59 +604,76 @@ class Exotic::Resolver {
 
         # 4. Sandbox build via recipe DAG (dist::, recipe::, or unqualified fallback)
         my $is_dist     = ( $prov_id // '' ) eq 'dist';
-        my $root_recipe = $is_dist ? $repo->load_from_dirs( $spec->name, $self->_resolve_dist_dirs(%opts) ) : $repo->load( $spec->name );
-        #
+        my $root_recipe = $is_dist
+            ? $repo->load_from_dirs( $spec->name, $self->_resolve_dist_dirs(%opts) )
+            : $repo->load( $spec->name );
+
         if ($root_recipe) {
             my ( $topo, $specs, $res_map ) = $self->_plan_recipe_dag( $spec, $abi, $host_abi, %opts );
             my %built;
-            #
+
             for my $pkg_name (@$topo) {
                 my $pspec   = $specs->{$pkg_name};
                 my $p_id    = $pspec->provider // '';
                 my $is_root = ( $pkg_name eq $spec->name );
-                #
+
                 if ( !( $is_root && $opts{force} ) && $p_id ne 'recipe' && $p_id ne 'dist' ) {
                     if ( my $hit = $self->probe_satisfied( $pspec, $abi, %opts ) ) {
+                        if ( !$is_root && $pspec->has_components && $hit->has_components ) {
+                            $hit = $hit->for_components( $pspec->components );
+                        }
                         $built{$pkg_name} = $hit;
                         next;
                     }
                 }
-                #
+
                 if ( my $res = $res_map->{$pkg_name} ) {
                     my @dep_receipts = map { $built{ $_->name } } $res->requires;
 
                     # Build tools ALWAYS resolve against host_abi
                     my @tool_receipts;
                     for my $tspec ( $res->requires_tool ) {
-                        push @tool_receipts,
-                            $self->resolve(
+                        push @tool_receipts, $self->resolve(
                             $tspec,
                             abi       => $host_abi,
                             host_abi  => $host_abi,
                             dist_dir  => $opts{dist_dir},
                             skip_test => $opts{skip_test},
-                            pin       => false
-                            );
+                            pin       => false,
+                        );
                     }
-                    #
-                    $built{$pkg_name} = $build->build(
+
+                    my $b = $build->build(
                         $res,
                         dep_receipts  => \@dep_receipts,
                         tool_receipts => \@tool_receipts,
                         provider      => ( $p_id eq 'dist' ? 'dist' : 'recipe' ),
-                        force         => ( $is_root        ? ( $opts{force} // false ) : false ),
-                        pin           => ( $is_root        ? ( $opts{pin}   // true )  : false ),
-                        skip_test     => $opts{skip_test} // false
+                        force         => ( $is_root ? ( $opts{force} // false ) : false ),
+                        pin           => ( $is_root ? ( $opts{pin}   // true )  : false ),
+                        skip_test     => $opts{skip_test} // false,
                     );
+                    if ( !$is_root && $pspec->has_components && $b->has_components ) {
+                        $b = $b->for_components( $pspec->components );
+                    }
+                    $built{$pkg_name} = $b;
                 }
                 else {
                     $built{$pkg_name} = $self->_resolve_sandbox_fallback( $pspec, $abi, $host_abi, %opts );
                 }
             }
+
             my $root_r       = $built{ $spec->name };
             my @closure_deps = map { $built{$_} } grep { $_ ne $spec->name } reverse @$topo;
-            return @closure_deps ? $root_r->combine(@closure_deps) : $root_r;
+            my $combined     = @closure_deps ? $root_r->combine(@closure_deps) : $root_r;
+
+            return $combined->for_components( $spec->components ) if $spec->has_components;
+
+            if ( $root_recipe && ( my @def_comp = $root_recipe->default_components ) ) {
+                return $combined->for_components(@def_comp);
+            }
+            return $combined;
         }
+
         die "Bundled dist recipe '" . $spec->name . "' not found in dist\n" if $is_dist;
         die "Recipe '" . $spec->name . "' not found\n"                      if ( $prov_id // '' ) eq 'recipe';
         return $self->_resolve_sandbox_fallback( $spec, $abi, $host_abi, %opts );
@@ -552,17 +684,20 @@ class Exotic::Resolver {
         my $host_abi = $opts{host_abi} // Exotic::Store->detect_abi;
         my $abi      = resolve_target_abi(%opts);
         my $prov_id  = $spec->provider;
-        #
+
         my $is_dist     = ( $prov_id // '' ) eq 'dist';
-        my $root_recipe = $is_dist ? $repo->load_from_dirs( $spec->name, $self->_resolve_dist_dirs(%opts) ) : $repo->load( $spec->name );
-        #
+        my $root_recipe = $is_dist
+            ? $repo->load_from_dirs( $spec->name, $self->_resolve_dist_dirs(%opts) )
+            : $repo->load( $spec->name );
+
         if ( !$root_recipe && ( $prov_id // '' ) ne 'recipe' && !$is_dist ) {
             my $r = $self->probe_satisfied( $spec, $abi, %opts );
             if ($r) {
                 return (
-                    request => { spec => $spec->to_string, target => $abi->{os} . '-' . $abi->{arch} . '-' . $abi->{crt} . '-' . $abi->{linkage} },
+                    request => { spec => $spec->to_string, target => "$abi->{os}-$abi->{arch}-$abi->{crt}-$abi->{linkage}" },
                     entries => [
-                        {   name         => $r->name,
+                        {
+                            name         => $r->name,
                             version      => $r->version,
                             kind         => $r->kind,
                             provider     => $r->provider,
@@ -574,31 +709,30 @@ class Exotic::Resolver {
                             options      => $r->options,
                             dependencies => [ $r->dependencies ],
                             tools        => [],
-                            is_root      => true
+                            is_root      => true,
                         }
-                    ]
+                    ],
                 );
             }
             die "Cannot plan '" . $spec->to_string . "': no matching recipe or installed artifact\n";
         }
-        #
+
         die "Bundled dist recipe '" . $spec->name . "' not found in dist\n" if $is_dist && !$root_recipe;
         die "Recipe '" . $spec->name . "' not found\n" unless $root_recipe;
-        #
+
         my ( $topo, $specs, $res_map ) = $self->_plan_recipe_dag( $spec, $abi, $host_abi, %opts );
         my %digest_by_name;
         my @entries;
-        #
+
         for my $pkg_name (@$topo) {
             my $pspec   = $specs->{$pkg_name};
             my $p_id    = $pspec->provider // '';
             my $is_root = ( $pkg_name eq $spec->name );
-            #
+
             if ( !( $is_root && $opts{force} ) && $p_id ne 'recipe' && $p_id ne 'dist' ) {
                 if ( my $hit = $self->probe_satisfied( $pspec, $abi, %opts ) ) {
                     $digest_by_name{$pkg_name} = $hit->digest // ( $hit->name . '@' . ( $hit->version // 'unknown' ) );
-                    push @entries,
-                        {
+                    push @entries, {
                         name         => $hit->name,
                         version      => $hit->version,
                         kind         => $hit->kind,
@@ -611,15 +745,16 @@ class Exotic::Resolver {
                         options      => $hit->options,
                         dependencies => [ $hit->dependencies ],
                         tools        => [],
-                        is_root      => $is_root ? true : false
-                        };
+                        is_root      => $is_root ? true : false,
+                    };
                     next;
                 }
             }
-            #
-            my $res = $res_map->{$pkg_name} // die "Cannot plan non-recipe dependency '$pkg_name' for '" . $spec->to_string . "'\n";
+
+            my $res = $res_map->{$pkg_name}
+                // die "Cannot plan non-recipe dependency '$pkg_name' for '" . $spec->to_string . "'\n";
             my $rec = $res->recipe;
-            #
+
             my @dep_digests = map { $digest_by_name{ $_->name } } $res->requires;
             my $digest      = $store->compute_digest(
                 name         => $rec->name,
@@ -628,13 +763,12 @@ class Exotic::Resolver {
                 recipe_hash  => $rec->recipe_hash,
                 abi          => $res->abi,
                 options      => $res->options,
-                dependencies => \@dep_digests
+                dependencies => \@dep_digests,
             );
             $digest_by_name{$pkg_name} = $digest;
-            #
+
             my $src = $res->source // {};
-            push @entries,
-                {
+            push @entries, {
                 name          => $rec->name,
                 version       => $res->version,
                 kind          => $rec->kind,
@@ -649,11 +783,17 @@ class Exotic::Resolver {
                 options       => $res->options,
                 dependencies  => \@dep_digests,
                 tools         => [ map { $_->to_string } $res->requires_tool ],
-                is_root       => $is_root ? true : false
-                };
+                is_root       => $is_root ? true : false,
+            };
         }
-        #
-        return ( request => { spec => $spec->to_string, target => "$abi->{os}-$abi->{arch}-$abi->{crt}-$abi->{linkage}" }, entries => \@entries );
+
+        return (
+            request => {
+                spec   => $spec->to_string,
+                target => "$abi->{os}-$abi->{arch}-$abi->{crt}-$abi->{linkage}",
+            },
+            entries => \@entries,
+        );
     }
 
     method _resolve_sandbox_fallback ( $spec, $abi, $host_abi, %opts ) {
@@ -661,11 +801,9 @@ class Exotic::Resolver {
             next if $pid eq 'recipe';
             my $p;
             my $loaded = true;
-            try { $p = $self->get_provider($pid) } catch ($e) {
-                $loaded = false
-            };
+            try { $p = $self->get_provider($pid) } catch ($e) { $loaded = false };
             next unless $loaded && defined $p;
-            next if $p->is_system_mutating;    # never implicitly mutate host OS
+            next if $p->is_system_mutating; # never implicitly mutate host OS
             next unless $p->available;
             next if ( $abi->{os} ne $host_abi->{os} || $abi->{arch} ne $host_abi->{arch} ) && !$p->supports_cross;
             if ( my $info = $p->info( $spec, abi => $abi ) ) {
@@ -673,5 +811,39 @@ class Exotic::Resolver {
             }
         }
         die "Package '" . $spec->to_string . "' could not be resolved (checked store, host probe, recipes, and sandbox providers)\n";
+    }
+
+    method search ( $queries, %opts ) {
+        my @qlist = ref($queries) eq 'ARRAY' ? $queries->@* : ($queries);
+        @qlist = ('*') unless @qlist;
+
+        my @groups;
+        for my $raw_q (@qlist) {
+            if ( $raw_q =~ /\A([A-Za-z_][A-Za-z0-9_-]*)::(.+)\z/ ) {
+                my ( $pid, $sub_q ) = ( lc($1), $2 );
+                if ( $pid eq 'recipe' ) {
+                    push @groups, { query => $raw_q, results => [ $repo->search_details($sub_q) ] };
+                    next;
+                }
+                my $p = $self->get_provider($pid);
+                die "Provider '$pid' is not available on this system\n" unless $p->available;
+                push @groups, { query => $raw_q, results => [ $p->search( $sub_q, %opts ) ] };
+                next;
+            }
+
+            my @hits = $repo->search_details($raw_q);
+            if ( ( $opts{all} || !@hits ) && !$repo->offline ) {
+                for my $pid ( $sandbox_providers->@* ) {
+                    next if $pid eq 'recipe';
+                    my $p;
+                    my $ok = true;
+                    try { $p = $self->get_provider($pid) } catch ($e) { $ok = false };
+                    next unless $ok && defined $p && $p->available;
+                    push @hits, $p->search( $raw_q, %opts );
+                }
+            }
+            push @groups, { query => $raw_q, results => \@hits };
+        }
+        return @groups;
     }
 }

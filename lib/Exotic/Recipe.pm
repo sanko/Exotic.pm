@@ -70,6 +70,9 @@ class Exotic::Recipe::Resolution {
             file          => $recipe->file,
             recipe_hash   => $recipe->recipe_hash,
             version       => $version,
+            versions      => [ $recipe->declared_versions ],
+                        git_url       => $recipe->git_url,
+                        option_schema => $recipe->option_schema,
             driver        => $driver,
             source        => $source,
             abi           => $abi,
@@ -79,7 +82,10 @@ class Exotic::Recipe::Resolution {
             recommends    => [ map { $_->to_string } $recommends->@* ],
             conflicts     => [ map { $_->to_string } $conflicts->@* ],
             extsources    => [ map { $_->to_string } $extsources->@* ],
-                        patches       => [ map { +{ $_->%* } }  $patches->@* ]
+                        patches       => [ map { +{ $_->%* } }  $patches->@* ],
+                        components         => [ $recipe->declared_components ],
+                                    default_components => [ $recipe->default_components ],
+                                    component_schema   => $recipe->component_schema,
         };
     }
 }
@@ -122,6 +128,9 @@ class Exotic::Recipe {
     field $hooks       : param = {};
     field $extsources :param = [];
     field $patches    :param = [];
+    field $components         :param = {};
+        field $component_ord     :param = [];
+        field $default_components :param = [];
     #
     my sub coerce_bool ( $val, $opt_name ) {
         return $val ? true : false if is_bool($val);
@@ -218,6 +227,9 @@ class Exotic::Recipe {
         *{"${caller}::extsources"} = sub (@args) { $recipe->add_extsources(@args) };
         *{"${caller}::patch"}      = sub ($ver_pat, $src, %o) { $recipe->add_patch($ver_pat, $src, %o) };
         *{"${caller}::patches"}    = sub ($ver_pat, $src, %o) { $recipe->add_patch($ver_pat, $src, %o) };
+        *{"${caller}::component"}          = sub ($name, %spec) { $recipe->add_component($name, %spec) };
+                *{"${caller}::components"}         = sub ($name, %spec) { $recipe->add_component($name, %spec) };
+                *{"${caller}::default_components"} = sub (@names)       { $recipe->set_default_components(@names) };
         #
         for my $ptype (qw[requires requires_tool recommends conflicts]) {
             *{"${caller}::$ptype"} = sub ( $spec, %args ) {
@@ -447,7 +459,30 @@ class Exotic::Recipe {
              }
              return $self;
          }
+         method add_component ($name, %spec) {
+                 die "Component name must match [A-Za-z0-9._+-]+\n"
+                     unless defined $name && $name =~ /\A[A-Za-z0-9._+-]+\z/;
+                 push $component_ord->@*, $name unless exists $components->{$name};
+                 $components->{$name} = {
+                     name         => $name,
+                     links        => ($spec{links}        ? [ $spec{links}->@* ]        : []),
+                     defines      => ($spec{defines}      ? [ $spec{defines}->@* ]      : []),
+                     include_dirs => ($spec{include_dirs} ? [ $spec{include_dirs}->@* ] : []),
+                     lib_dirs     => ($spec{lib_dirs}     ? [ $spec{lib_dirs}->@* ]     : []),
+                     requires     => ($spec{requires}     ? [ $spec{requires}->@* ]     : []),
+                     desc         => $spec{desc},
+                 };
+                 return $self;
+             }
 
+             method set_default_components (@names) {
+                 $default_components = [ @names ];
+                 return $self;
+             }
+
+             method declared_components () { $component_ord->@* }
+             method default_components  () { $default_components->@* }
+             method component_schema    () { +{ map { $_ => +{ $components->{$_}->%* } } $component_ord->@* } }
          method resolve_extsources ($abi = undef, $host_abi = undef, $raw_opts = {}) {
              my $eff_abi  = $abi      // Exotic::Store->detect_abi;
              my $eff_host = $host_abi // Exotic::Store->detect_abi;

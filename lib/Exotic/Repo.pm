@@ -18,7 +18,7 @@ class Exotic::Repo {
     field $repos             : param = undef;
     field $use_default_paths : param = true;
     field $auto_sync         : param = false;
-    field $offline           : param = undef;
+    field $offline           : param :reader= undef;
     field $lib_shard         : param = false;
     field $http_client       : param = undef;
     field $git_bin           : param = undef;
@@ -350,10 +350,65 @@ class Exotic::Repo {
         return sort keys %seen;
     }
 
-    method search ( $pattern, %opts ) {
-        my $re = ref($pattern) eq 'Regexp' ? $pattern : qr/\Q$pattern\E/i;
-        return grep { $_ =~ $re } $self->list_names(%opts);
-    }
+    my sub compile_search_re ($pattern) {
+            return $pattern if ref($pattern) eq 'Regexp';
+            my $s = $pattern // '';
+            return qr// if $s eq '';
+            if ($s =~ /[*?]/) {
+                my $re = '';
+                for my $ch (split //, $s) {
+                    if    ($ch eq '*') { $re .= '.*' }
+                    elsif ($ch eq '?') { $re .= '.' }
+                    else               { $re .= quotemeta($ch) }
+                }
+                return qr/\A$re\z/i;
+            }
+            return qr/\Q$s\E/i;
+        }
+
+        method search ($pattern, %opts) {
+            my $re = compile_search_re($pattern);
+            return grep { $_ =~ $re } $self->list_names(%opts);
+        }
+
+        method search_details ($pattern, %opts) {
+            my @names = $self->search($pattern, %opts);
+            my @out;
+            for my $name (@names) {
+                my $rec;
+                my $ok = true;
+                try { $rec = $self->load($name) } catch ($e) { $ok = false };
+    #
+                if ($ok && defined $rec) {
+                    my @vers = $rec->declared_versions;
+                    my $latest;
+                    if (@vers) {
+                        my @parsed = map { Exotic::Version->parse($_) } @vers;
+                        my @stable = grep { !$_->is_prerelease } @parsed;
+                        my @pool   = @stable ? @stable : @parsed;
+                        $latest = (sort { Exotic::Version::compare($b, $a) } @pool)[0]->raw;
+                    }
+                    push @out, {
+                        name        => $rec->name // $name,
+                        version     => $latest,
+                        description => $rec->description,
+                        homepage    => $rec->homepage,
+                        provider    => 'recipe',
+                        repo        => 'local',
+                    };
+                }
+                else {
+                    push @out, {
+                        name        => $name,
+                        version     => undef,
+                        description => undef,
+                        provider    => 'recipe',
+                        repo        => 'local',
+                    };
+                }
+            }
+            return @out;
+        }
 }
 #
 1;

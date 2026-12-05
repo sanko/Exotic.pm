@@ -26,7 +26,20 @@ class Exotic::Provider::Brew : isa(Exotic::Provider) {
         #
         return Exotic::Receipt->new( name => $spec->name, version => $ver, kind => 'library', source => 'system', provider => 'brew' );
     }
+    method search ($query, %opts) {
+          my $bin = $self->find_bin('brew') // return ();
+          (my $q = $query) =~ s/[*?]//g;
+          my ($out, $rc) = $self->capture($bin, 'search', $q);
+          return () if $rc != 0 || $out !~ /\S/;
 
+          my @hits;
+          for my $line (split /\r?\n/, $out) {
+              if ($line =~ /\A([A-Za-z0-9_-]+)\s*=\s*"([^"]+)"(?:\s*#\s*(.*))?/) {
+                  push @hits, { name => $1, version => $2, description => ($3 // ''), provider => 'brew' };
+              }
+          }
+          return @hits;
+      }
     method install ( $spec, %opts ) {
         my $brew = $self->find_bin('brew')     // die "Provider 'brew' is not available\n";
         my $info = $self->info( $spec, %opts ) // die "Package '" . $spec->to_string . "' is unavailable or fails version constraint in brew\n";

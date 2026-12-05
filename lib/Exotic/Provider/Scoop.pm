@@ -69,7 +69,21 @@ class Exotic::Provider::Scoop : isa(Exotic::Provider) {
             env      => $home ? { EXOTIC_HOMEPAGE => $home } : {}
         );
     }
-
+    method search ($query, %opts) {
+          my $bin = $self->scoop_bin // return ();
+          (my $q = $query) =~ s/[*?]//g;
+          my ($out, $rc) = $self->capture($bin, 'search', $q);
+          return () if $rc != 0 || $out !~ /\S/;
+    #
+          my @hits;
+          for my $line (split /\r?\n/, $out) {
+              next if $line =~ /\A\s*(?:Name|----|\z|Results from)/i;
+              if ($line =~ /\A\s*([A-Za-z0-9._-]+)\s+(\S+)\s+(\S+)/) {
+                  push @hits, { name => $1, version => $2, provider => 'scoop', repo => $3 };
+              }
+          }
+          return @hits;
+      }
     method install ( $spec, %opts ) {
         my $bin  = $self->scoop_bin            // die "Provider 'scoop' is not available\n";
         my $info = $self->info( $spec, %opts ) // die "Package '" . $spec->to_string . "' not found in scoop\n";

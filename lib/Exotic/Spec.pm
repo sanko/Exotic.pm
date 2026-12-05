@@ -16,6 +16,7 @@ class Exotic::Spec {
     field $name     : param : reader;
     field $version  : param : reader = undef;
     field $options  : param = {};
+    field $components :param= [];
     #
     ADJUST {
         if ( defined $provider ) {
@@ -30,6 +31,8 @@ class Exotic::Spec {
             die "Invalid option name '$k'\n" unless $k =~ $RE_OPT_KEY;
         }
         $options = { $options->%* };
+        $components = [ $components->@* ] if defined $components;
+            $components //= [];
     }
     my sub unquote_value ( $val, $full_input ) {
         $val = trim($val);
@@ -136,40 +139,75 @@ class Exotic::Spec {
     }
 
     sub parse ( $class, $input, %overrides ) {
-        die "Spec must be a non-empty string\n" unless defined $input && $input =~ /\S/;
-        my $str  = trim($input);
-        my $head = $str;
-        my %opts;
-        if ( ( my $bidx = index( $str, '[' ) ) >= 0 ) {
-            $head = trim( substr( $str, 0, $bidx ) );
-            %opts = parse_option_block( substr( $str, $bidx ), $input );
+            die "Spec must be a non-empty string\n" unless defined $input && $input =~ /\S/;
+
+            my $str  = trim($input);
+            my $head = $str;
+            my %opts;
+
+            if ( ( my $bidx = index( $str, '[' ) ) >= 0 ) {
+                $head = trim( substr( $str, 0, $bidx ) );
+                %opts = parse_option_block( substr( $str, $bidx ), $input );
+            }
+            elsif ( index( $str, ']' ) >= 0 ) {
+                die "Unexpected ']' without matching '[' in spec '$input'\n";
+            }
+
+            die "Missing package name in spec '$input'\n" if $head eq '';
+
+            my ( $prov, $rest ) = ( undef, $head );
+            if ( $head =~ /\A([^:]*)::(.*)\z/s ) {
+                ( $prov, $rest ) = ( $1, $2 );
+            }
+
+            my @parsed_components;
+            push @parsed_components, split( /,/, delete $opts{components} ) if exists $opts{components};
+            push @parsed_components, split( /,/, delete $opts{component} )  if exists $opts{component};
+
+            my ( $pkg_name, $ver_str );
+            if ( $rest =~ /\A(\@?[^@]+)\@(.*)\z/s ) {
+                ( $pkg_name, $ver_str ) = ( $1, $2 );
+                die "Empty version expression after '\@' in spec '$input'\n" if $ver_str eq '';
+            }
+            else {
+                $pkg_name = $rest;
+            }
+
+            my %NO_SLASH_COMP = map { $_ => true } qw(github clib go conan);
+            if (
+                $pkg_name =~ m{\A([^/]+)/([^/]+)\z}
+                && !$NO_SLASH_COMP{ lc( $prov // '' ) }
+                && $pkg_name !~ /\A\@/
+                && $1 !~ /\./
+            ) {
+                $pkg_name = $1;
+                push @parsed_components, split( /[,+]/, $2 );
+            }
+
+            die "Invalid package name '$pkg_name' in spec '$input'\n"
+                if $pkg_name =~ m{/\z};
+
+            my %seen_comp;
+            @parsed_components = grep { defined && $_ ne '' && !$seen_comp{$_}++ } @parsed_components;
+
+            my $spec = $class->new(
+                provider   => $prov,
+                name       => $pkg_name,
+                version    => $ver_str,
+                options    => \%opts,
+                components => \@parsed_components,
+            );
+            return %overrides ? $spec->with_overrides(%overrides) : $spec;
         }
-        elsif ( index( $str, ']' ) >= 0 ) {
-            die "Unexpected ']' without matching '[' in spec '$input'\n";
-        }
-        die "Missing package name in spec '$input'\n" if $head eq '';
-        my ( $prov, $rest ) = ( undef, $head );
-        if ( $head =~ /\A([^:]*)::(.*)\z/s ) {
-            ( $prov, $rest ) = ( $1, $2 );
-        }
-        my ( $pkg_name, $ver_str );
-        if ( $rest =~ /\A(\@?[^@]+)\@(.*)\z/s ) {
-            ( $pkg_name, $ver_str ) = ( $1, $2 );
-            die "Empty version expression after '\@' in spec '$input'\n" if $ver_str eq '';
-        }
-        else {
-            $pkg_name = $rest;
-        }
-        my $spec = $class->new( provider => $prov, name => $pkg_name, version => $ver_str, options => \%opts );
-        return %overrides ? $spec->with_overrides(%overrides) : $spec;
-    }
     method version_string () { defined $version ? $version->raw : undef }
     method options ()        { +{ $options->%* } }
     method option ($k)       { $options->{$k} }
     method has_provider ()   { defined $provider }
     method has_version ()    { defined $version }
     method has_options ()    { scalar( keys $options->%* ) > 0 }
-
+    method components       () { $components->@* }
+        method has_components   () { scalar($components->@*) > 0 }
+        method component_string () { join(',', $components->@*) }
     method matches_version ($candidate) {
         return true unless defined $version;
         return $version->satisfies($candidate);
@@ -190,14 +228,25 @@ class Exotic::Spec {
                 $merged{$k} = $v;
             }
         }
-        return blessed($self)->new( provider => $new_prov, name => $name, version => $new_ver, options => \%merged );
+        my $new_comp = defined $ov{components}
+                   ? [ (ref($ov{components}) eq 'ARRAY' ? $ov{components}->@* : split(/,/, $ov{components})) ]
+                   : [ $components->@* ];
+
+               return blessed($self)->new(
+                   provider   => $new_prov,
+                   name       => $name,
+                   version    => $new_ver,
+                   options    => \%merged,
+                   components => $new_comp
+               );
     }
 
     method to_string () {
-        my $out = '';
-        $out .= "${provider}::" if defined $provider;
-        $out .= $name;
-        $out .= '@' . $version->raw if defined $version;
+    my $out = '';
+      $out .= "${provider}::" if defined $provider;
+      $out .= $name;
+      $out .= '/' . join(',', $components->@*) if $components->@*;
+      $out .= '@' . $version->raw if defined $version;
         if ( my @keys = sort keys $options->%* ) {
             my @parts;
             for my $k (@keys) {

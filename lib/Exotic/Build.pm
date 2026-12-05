@@ -389,8 +389,9 @@ class Exotic::Build {
             ldflags           => $meta->{ldflags}           // [],
             libs              => $libs,
             shared_libs       => $meta->{shared_libs} // \@shared_libs,
-            static_libs       => $meta->{static_libs} // \@static_libs,
-            ( $meta->{env} ? ( env => $meta->{env} ) : () )
+                        static_libs       => $meta->{static_libs} // \@static_libs,
+                        ( defined($meta->{commit}) ? ( commit => $meta->{commit} ) : () ),
+                        ( $meta->{env}             ? ( env    => $meta->{env} )    : () ),
         };
     }
 
@@ -706,7 +707,7 @@ INI
                             depth      => $source->{depth}      // 1
                         );
                     }
-
+#
 
                     if (my @plist = $resolution->patches) {
                                          my $patch_dir = defined $source->{subdir}
@@ -728,7 +729,7 @@ INI
                                          }
                                      }
 
-
+#
                     my $env_map
                         = build_env_map( $base_env, $tool_receipts, $dep_receipts, $resolution->host_abi->{os}, $stage_dir, $final_prefix, $src_dir );
                     my $bctx = Exotic::Build::Context->new(
@@ -805,13 +806,14 @@ INI
                     }
                     run_hook_step( $recipe, 'test', $bctx ) unless $skip_test;
                     my $scanned = scan_staged_artifacts(
-                        $stage_dir, $final_prefix,
-                        $resolution->abi->{os},
-                        $resolution->abi->{linkage},
-                        $recipe->kind, $bctx->meta
-                    );
-                    remove_tree($work_tmp) if -d $work_tmp;
-                    return $scanned;
+                                            $stage_dir, $final_prefix,
+                                            $resolution->abi->{os},
+                                            $resolution->abi->{linkage},
+                                            $recipe->kind, $bctx->meta
+                                        );
+                                        $scanned->{components} //= $recipe->component_schema;
+                                        remove_tree($work_tmp) if -d $work_tmp;
+                                        return $scanned;
                 }
                 catch ($err) {
                     remove_tree($work_tmp) if -d $work_tmp;

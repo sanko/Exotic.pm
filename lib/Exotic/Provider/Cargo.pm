@@ -61,7 +61,20 @@ class Exotic::Provider::Cargo :isa(Exotic::Provider) {
             provider => $self->id,
         );
     }
-
+    method search ($query, %opts) {
+          my $bin = $self->find_bin('cargo') // return ();
+          (my $q = $query) =~ s/[*?]//g;
+          my ($out, $rc) = $self->capture($bin, 'search', '--limit', '15', $q);
+          return () if $rc != 0 || $out !~ /\S/;
+    #
+          my @hits;
+          for my $line (split /\r?\n/, $out) {
+              if ($line =~ /\A([A-Za-z0-9_-]+)\s*=\s*"([^"]+)"(?:\s*#\s*(.*))?/) {
+                  push @hits, { name => $1, version => $2, description => ($3 // ''), provider => 'cargo', repo => 'crates.io' };
+              }
+          }
+          return @hits;
+      }
     method install ($spec, %opts) {
         my $bin = $self->find_bin('cargo')
             // die "Provider 'cargo' is not available\n";

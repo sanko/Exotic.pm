@@ -158,7 +158,7 @@ subtest 'Exotic::CLI subcommands & flag formatting' => sub {
     like $o4, qr/libsdl3\s+3\.2\.0.*(?:\+wayland|wayland=1)/, 'list --verbose showed resolved flags';
     my ( $rc5, $o5 ) = run_cli( 'search', '7z' );
     is $rc5,      0,      'search exited 0';
-    is trim($o5), '7zip', 'search output';
+    like $o5, qr[7zip], 'search output';
     my ( $rc6, $o6, $e6 ) = run_cli('providers');
     is $rc6, 0, "providers exited 0 ($e6)";
     like $o6, qr/recipe\s+available/, 'providers listed recipe';

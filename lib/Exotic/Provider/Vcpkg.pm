@@ -7,6 +7,27 @@ class Exotic::Provider::Vcpkg : isa(Exotic::Provider) {
     method id ()             {'vcpkg'}
     method supports_cross () {true}
     method available ()      { defined $self->find_bin('vcpkg') }
+    method search ($query, %opts) {
+          my $bin = $self->find_bin('vcpkg') // return ();
+          (my $q = $query) =~ s/[*?]//g;
+          my ($out, $rc) = $self->capture($bin, 'search', $q);
+          return () if $rc != 0 || $out !~ /\S/;
+    #
+          my @hits;
+          for my $line (split /\r?\n/, $out) {
+              next if $line =~ /\A\s*(?:The result|If your|---|#|\z)/i;
+              if ($line =~ /\A([A-Za-z0-9._+-]+)\s{2,}(\S+)\s{2,}(.+?)\s*\z/) {
+                  push @hits, {
+                      name        => $1,
+                      version     => $2,
+                      description => $3,
+                      provider    => 'vcpkg',
+                      repo        => 'vcpkg',
+                  };
+              }
+          }
+          return @hits;
+      }
     #
     my sub vcpkg_triplet ( $spec, $abi ) {
         return $spec->name if $spec->name =~ /:/;

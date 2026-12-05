@@ -11,6 +11,7 @@ class Exotic::Provider {
     method id ()                 { die "Provider subclass must implement id()\n" }
     method is_system_mutating () {false}
     method supports_cross ()     {false}
+    method search ($query, %opts) { () }
     #
     method available () {false}
     method info    ( $spec, %opts ) {undef}

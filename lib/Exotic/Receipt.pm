@@ -39,6 +39,11 @@ class Exotic::Receipt {
     field $options      : param = {};
     field $dependencies : param = [];
     field $env          : param = {};
+
+    #
+     field $components        :param = {};
+        field $active_components :param = [];
+
     #
     my sub copy_list ( $ref, $field_name ) {
         die "Receipt field '$field_name' must be an ARRAY ref\n" unless ref($ref) eq 'ARRAY';
@@ -90,6 +95,9 @@ class Exotic::Receipt {
         $shared_libs  = copy_list( $shared_libs,  'shared_libs' );
         $static_libs  = copy_list( $static_libs,  'static_libs' );
         $dependencies = copy_list( $dependencies, 'dependencies' );
+
+        $components        = { $components->%* };
+             $active_components = [ $active_components->@* ];
         #
         die "Receipt field 'options' must be a HASH ref\n" unless ref($options) eq 'HASH';
         die "Receipt field 'env' must be a HASH ref\n"     unless ref($env) eq 'HASH';
@@ -213,14 +221,11 @@ class Exotic::Receipt {
         }
         prepend_path( 'PATH', $bin_dirs->@*, ( is_windows($os) ? $lib_dirs->@* : () ) );
         if ( $os eq 'darwin' || $os eq 'macos' ) {
-            prepend_path( 'DYLD_LIBRARY_PATH', $lib_dirs->@* );
-        }
-        elsif ( !is_windows($os) ) {
-            prepend_path( 'LD_LIBRARY_PATH', $lib_dirs->@* );
-        }
-        else {
-            prepend_path( 'LD_LIBRARY_PATH', $lib_dirs->@* );
-        }
+                  prepend_path( 'DYLD_LIBRARY_PATH', $lib_dirs->@* );
+              }
+              elsif ( !is_windows($os) ) {
+                  prepend_path( 'LD_LIBRARY_PATH', $lib_dirs->@* );
+              }
         prepend_path( 'PKG_CONFIG_PATH',   $pkgconfig_dirs->@* );
         prepend_path( 'CMAKE_PREFIX_PATH', $cmake_prefix_dirs->@* );
         for my ( $k, $v )( $env->%* ) {
@@ -247,6 +252,7 @@ class Exotic::Receipt {
             abi_key           => $abi_key,
             digest            => $digest,
             recipe_hash       => $recipe_hash,
+            commit            => $commit,
             prefix            => $prefix,
             bin_dirs          => [ dedup_first( map { $_->bin_dirs } @chain ) ],
             include_dirs      => [ dedup_first( map { $_->include_dirs } @chain ) ],
@@ -260,8 +266,10 @@ class Exotic::Receipt {
             shared_libs       => [ dedup_first( map { $_->shared_libs } @chain ) ],
             static_libs       => [ dedup_last( map { $_->static_libs } @chain ) ],
             options           => $options,
-            dependencies      => $dependencies,
-            env               => $env
+                  dependencies      => $dependencies,
+                  env               => $env,
+                  components        => $components,
+                  active_components => $active_components
         );
     }
 
@@ -291,7 +299,9 @@ class Exotic::Receipt {
             static_libs       => [ $static_libs->@* ],
             options           => +{ $options->%* },
             dependencies      => [ $dependencies->@* ],
-            env               => $self->env
+            env               => $self->env,
+            components        => +{ $components->%* },
+                        active_components => [ $active_components->@* ]
         };
     }
     method to_json (%opts) { json_codec( $opts{pretty} // false )->encode( $self->to_hash ) }
@@ -324,6 +334,73 @@ class Exotic::Receipt {
         close $fh;
         return $class->from_json($bytes);
     }
+
+    #
+    method components        () { $components->%* }
+      method has_components    () { scalar(keys $components->%*) > 0 }
+      method active_components () { $active_components->@* }
+
+      method for_components (@names) {
+          return $self unless @names && keys $components->%*;
+
+          my @queue = @names;
+          my %active;
+          my @ordered_active;
+
+          while (my $cn = shift @queue) {
+              next if $active{$cn};
+              $active{$cn} = true;
+              push @ordered_active, $cn;
+              my $cinfo = $components->{$cn};
+              die "Component '$cn' not found in package '$name'\n" unless defined $cinfo;
+              for my $req (($cinfo->{requires} // [])->@*) {
+                  push @queue, $req unless $active{$req};
+              }
+          }
+
+          my (@proj_libs, @proj_def, @proj_inc, @proj_lib_dirs);
+                  for my $cn (@ordered_active) {
+                      my $cinfo = $components->{$cn};
+              push @proj_libs,     ($cinfo->{links}        // [])->@*;
+              push @proj_def,      ($cinfo->{defines}      // [])->@*;
+              push @proj_inc,      ($cinfo->{include_dirs} // [])->@*;
+              push @proj_lib_dirs, ($cinfo->{lib_dirs}     // [])->@*;
+          }
+
+          # Deduplicate while preserving link order
+          my %seen_l;
+          my @uniq_libs = grep { defined && $_ ne '' && !$seen_l{$_}++ } @proj_libs;
+          my %seen_d;
+          my @uniq_def  = grep { defined && $_ ne '' && !$seen_d{$_}++ } (@proj_def, $defines->@*);
+
+          return __CLASS__->new(
+              schema_version    => $schema_version,
+              name              => $name,
+              version           => $version,
+              kind              => $kind,
+              source            => $source,
+              provider          => $provider,
+              abi_key           => $abi_key,
+              digest            => $digest,
+              recipe_hash       => $recipe_hash,
+              prefix            => $prefix,
+              bin_dirs          => [ $bin_dirs->@* ],
+              include_dirs      => [ @proj_inc ? @proj_inc : $include_dirs->@* ],
+              lib_dirs          => [ @proj_lib_dirs ? @proj_lib_dirs : $lib_dirs->@* ],
+              pkgconfig_dirs    => [ $pkgconfig_dirs->@* ],
+              cmake_prefix_dirs => [ $cmake_prefix_dirs->@* ],
+              cflags            => [ $cflags->@* ],
+              defines           => \@uniq_def,
+              ldflags           => [ $ldflags->@* ],
+              libs              => [ @uniq_libs ? @uniq_libs : $libs->@* ],
+              shared_libs       => [ $shared_libs->@* ],
+              static_libs       => [ $static_libs->@* ],
+              options           => $options,
+              dependencies      => $dependencies,
+              env               => $env,
+              components        => $components,
+              active_components => [ sort keys %active ],
+          );}
 };
 #
 1;

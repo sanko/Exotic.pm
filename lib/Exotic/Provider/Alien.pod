@@ -25,6 +25,14 @@ consumers.
 
 =head1 METHODS
 
+=head2 C<new( ... )>
+
+    my $alien = Exotic::Provider::Alien->new(
+        http_client => $client, # optional HTTP::Tiny mock for MetaCPAN queries
+        offline     => false,   # default: $ENV{EXOTIC_OFFLINE}
+        include_inc => true,    # scan local @INC Alien/*.pm during search
+    );
+
 =head2 id / supports_cross / is_system_mutating / available
 
 Returns C<'alien'>, C<false> (bound to host Perl's ABI), C<false>, and C<true>.
@@ -36,8 +44,18 @@ extracts C<cflags>, C<libs>, C<dynamic_libs>, C<bin_dir>, C<install_type>, and C
 L<Exotic::Receipt>. Because C<alien::> is a read-only bridge, C<install> returns C<info> or dies if the module is
 missing.
 
+=head2 search
+
+    my @hits = $alien->search('pcr*');
+
+Scans installed F<Alien/*.pm> modules in C<@INC> and (unless offline) queries
+MetaCPAN's FastAPI v1 (C<release/_search>) for C<Alien-*> distributions
+matching C<$query> by name (substring or glob) or abstract.
+
 =head1 SEE ALSO
 
-L<Exotic::Provider>, L<Exotic::Resolver>, L<Exotic::Receipt>
+L<Exotic::Provider>, L<Exotic::Resolver>, L<Exotic::Receipt>,
+
+L<Alien>, L<https://metacpan.org/search?size=20&q=Alien%3A%3A>
 
 =cut

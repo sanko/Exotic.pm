@@ -42,7 +42,25 @@ class Exotic::Provider::Xrepo : isa(Exotic::Provider) {
             env      => $url ? { EXOTIC_HOMEPAGE => $url } : {}
         );
     }
-
+    method search ($query, %opts) {
+          my $bin = $self->find_bin('xrepo') // return ();
+          my ($out, $rc) = $self->capture($bin, 'search', $query);
+          return () if $rc != 0 || $out !~ /\S/;
+    #
+          my @hits;
+          for my $line (split /\r?\n/, $out) {
+              if ($line =~ /^\s*->\s*([^\s:]+?)-([0-9A-Za-z._+v-]+):\s*(.+?)(?:\s*\(in\s+([^)]+)\))?\s*\z/) {
+                  push @hits, {
+                      name        => $1,
+                      version     => $2,
+                      description => $3,
+                      provider    => 'xrepo',
+                      repo        => $4 // 'xmake-repo',
+                  };
+              }
+          }
+          return @hits;
+      }
     method install ( $spec, %opts ) {
         my $bin = $self->find_bin('xrepo') // die "Provider 'xrepo' is not available on PATH\n";
         my @cmd = ( $bin, 'install', '-y', target_flags( $opts{abi} ), xrepo_pkg_arg($spec) );
