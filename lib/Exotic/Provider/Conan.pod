@@ -33,7 +33,7 @@ C<PkgConfigDeps> generator.
 
 When cross-compiling, target ABIs map into Conan host settings:
 
-=over 4
+=over
 
 =item * OS: C<-s:h os=Linux>, C<-s:h os=Windows>, C<-s:h os=Macos>, C<-s:h os=FreeBSD>
 

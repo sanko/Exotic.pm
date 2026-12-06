@@ -1,184 +1,172 @@
+=pod
+
 =encoding utf-8
 
 =head1 NAME
 
-Exotic - Cross-ecosystem native package resolver, sandboxed builder, and FFI/XS helper
+Exotic - Cross-platform package resolver, sandboxed builder, and native dependency engine
 
 =head1 SYNOPSIS
 
-    # One-liner usage
-    perl -MExotic -e 'install "ninja"'
-    perl -MExotic -e 'say cflags("fmt[+header_only]")'
+    # In an FFI script (e.g. Affix or FFI::Platypus)
+    use Exotic qw(ffi_libs env_for);
+    use Affix;
 
-    # Programmatic API (class methods)
-    use v5.40;
-    use Exotic ();
+    my ($lib) = ffi_libs('libsdl3@^3.2');
+    affix $lib, 'SDL_Init', [UInt32] => Int;
+    affix $lib, 'SDL_Quit', [] => Void;
 
-    my $receipt = Exotic->ensure('libsdl3@^3.2[+shared,-x11]');
-    say $receipt->version;
-    say for $receipt->ffi_libs;
-
-    # FFI consumer (FFI::Platypus / Affix)
-    use Exotic qw(ffi_libs);
-    my $sdl_so = ffi_libs('libsdl3@^3.2');
-
-    # XS Makefile.PL consumer
-    use Exotic qw(xs_args);
+    # In a CPAN distribution's Makefile.PL (XS with static or shared libraries)
     use ExtUtils::MakeMaker;
+    use Exotic qw(xs_args);
+
     WriteMakefile(
-        NAME => 'My::XS::Wrapper',
-        xs_args('zlib@^1.3'),
+        NAME  => 'My::Audio::Binding',
+        xs_args('dist::libvorbis[-shared]', static => 1),
     );
 
-    # Non-mutating metadata lookup (including cross-target from any host)
-    my $info = Exotic->info('libsdl3', target => 'linux-x86_64');
+    # Environment management and tool execution
+    my ($receipt, $full_env, $delta_env) = Exotic->env_for(['cmake@>=3.16', 'ninja']);
+    system({ %$full_env }, 'cmake', '--version');
 
 =head1 DESCRIPTION
 
-B<Exotic> resolves native libraries, header-only packages, CLI build tools, and toolchains across local sandboxed
-builds, host probes, and external package managers. It requires only Perl v5.40+ core modules out of the box—no
-external package manager, C compiler, CMake, or C<pkg-config> binary is required to initialize or run zero-tool
-recipes.
+C<Exotic> resolves native libraries, header-only packages, CLI build tools, and toolchains across local sandboxed
+builds, host probes, and external package managers. It gives authors a zero-prerequisite toolchain to locate, build,
+lock, and link against C, C++, Rust, Zig, Go, and assembly libraries. Every successful resolution produces an
+L<Exotic::Receipt> describing the resolved package and its transitive dependency closure (C<include_dirs>, C<lib_dirs>,
+C<bin_dirs>, C<cflags>, C<ldflags> with C<rpath>, C<shared_libs>, and C<static_libs>).
 
-Every successful resolution produces an L<Exotic::Receipt> describing the resolved package and its transitive
-dependency closure (C<include_dirs>, C<lib_dirs>, C<bin_dirs>, C<cflags>, C<ldflags> with C<rpath>, C<shared_libs>, and
-C<static_libs>).
+Out of the box, Exotic requires only standard Perl core. It does not assume C<cmake>, C<pkg-config>, C<git>, or a host
+C compiler is present until a build recipe explicitly demands it.
 
-=head1 SPEC SYNTAX
+=head1 Getting Started...
 
-Package requests follow a canonical grammar parsed by L<Exotic::Spec>:
+=head2 FFI Integration (Affix / Platypus)
 
-    [provider "::"] name ["@" version_expr] ["[" option_list "]"]
+For FFI libraries, Exotic provides absolute filesystem paths to compiled shared libraries (C<.so>, C<.dylib>, C<.dll>):
 
-Examples:
+    use v5.40;
+    use Exotic qw(ffi_libs env_for);
+    use Affix;
 
-    7zip
-    recipe::ninja@1.12.1
-    dist::zlib
-    xrepo::libsdl3@^3.2
-    fmt[+header_only]
-    libsdl3@>=3.0, <4.0[+wayland,-x11,cxxstd=20]
-    vcpkg::zlib:x64-linux@1.3.1
+    # Ensure library and dependencies are available
+    my ($dll) = ffi_libs('libpng@~1.6');
 
-=over 4
+    # Also extract runtime environment deltas if dependent DLLs need to be on PATH (Windows)
+    my ($receipt, $env, $delta) = env_for('libpng@~1.6');
+    local %ENV = %$env;
 
-=item B<Provider prefixes>
+    affix $dll, 'png_access_version_number', [] => UInt32;
+    say 'libpng version: ' . png_access_version_number();
 
-=over 4
+=head2 XS Integration with Static Libraries
 
-=item * C<recipe::> — Forces resolution from Exotic recipes into the sandbox store.
+Building XS extensions that link statically avoids runtime shared library path issues (C<LD_LIBRARY_PATH>, missing DLLs
+on Windows, or macOS SIP restrictions).
 
-=item * C<dist::> — Resolves a recipe bundled inside the current distribution's C<recipes/> directory (or C<--dist-dir> / C<EXOTIC_DIST_DIR>).
+Exotic handles static linking across MSVC, MinGW, GCC, and Clang, and automatically appends any required operating
+system system libraries (C<syslinks>) and Apple C<frameworks>:
 
-=item * C<pkgconfig::>, C<system::> — Read-only host or sysroot probes (never install).
+    use ExtUtils::MakeMaker;
+    use Exotic qw[cflags libs];
 
-=item * C<xrepo::>, C<vcpkg::> — Sandboxed third-party package managers.
+    my $spec = 'libsdl3[-shared]'; # [-shared] enforces static build
 
-=item * C<apt::>, C<brew::> — System OS package managers (only invoked when explicitly requested).
+    WriteMakefile(
+        NAME      => 'SDL3::Raw',
+        INC       => cflags($spec),
+        LIBS      => [ libs($spec, static => 1) ],
+        OBJECT    => '$(O_FILES)'
+    );
 
-=back
+On Windows, C<libs(..., static => 1)> automatically emits:
 
-=item B<Version expressions>
+    -lSDL3 -luser32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32
 
-Supports exact versions (C<1.3.1>, C<=1.3.1>), inequalities (C<< >= >>, C<< <= >>, C<< > >>, C<< < >>, C<!=>), SemVer
-ranges (C<^1.2.3>, C<~1.2.3>, C<1.6.x>), C<latest> / C<*>, Git refs (C<#main>), comma-separated AND clauses, and C<||>
-OR branches. See L<Exotic::Version>.
+On Linux:
 
-=item B<Options>
+    -lSDL3 -lm -lpthread -ldl
 
-Inside C<[...]>: C<+flag> enables a boolean/tristate option, C<-flag> disables it, and C<key=val> (or C<key="quoted
-val">) sets string, enum, or path options.
+On macOS:
 
-=back
+    -lSDL3 -liconv -framework Cocoa -framework Metal -framework IOKit
 
-=head1 RESOLUTION POLICY
+=head2 Bundling Native Recipes in a CPAN Distribution
 
-For unqualified specs (no C<provider::> prefix), Exotic follows a strict four-step pipeline:
+If your CPAN distribution depends on a native library that might not be installed on user machines, you can bundle an
+Exotic recipe directly inside your distribution directory.
 
-=over 4
+Create a directory named C<recipes/> or C<share/recipes/> in your distribution root:
 
-=item 1. B<Sandbox store lookup>
+    my-dist/
+    ├── Makefile.PL
+    ├── lib/
+    │   └── My/Module.pm
+    ├── recipes/
+    │   └── l/libvorbis.pl
+    └── t/
 
-Checks Exotic's content-addressed store (L<Exotic::Store>) for an already-built slot matching the package, version
-constraint, target ABI, and options.
+In your C<Makefile.PL>, resolve your bundled recipe using the C<dist::> provider namespace:
 
-=item 2. B<Read-only host / sysroot probe>
+    use ExtUtils::MakeMaker;
+    use Exotic qw(xs_args);
 
-Searches existing host installs (or the configured C<sysroot> when targeting a foreign OS/architecture) via pure-Perl
-C<.pc> parsing and C<PATH> binary version checks (L<Exotic::Probe>). If no version was requested, or the existing
-install satisfies the version constraint, it is reused without modifying the host.
+    my %xs_opts = xs_args('dist::libvorbis[-shared]', static => 1);
 
-=item 3. B<Sandboxed recipe build>
+    WriteMakefile(
+        NAME         => 'My::Module',
+        VERSION_FROM => 'lib/My/Module.pm',
+        %xs_opts
+    );
 
-Loads the recipe via L<Exotic::Repo>, plans and unifies the dependency DAG (resolving C<requires_tool> against the host
-ABI and C<requires> against the target ABI), builds into an isolated staging directory via L<Exotic::Build>, and
-commits atomically to the store.
+The C<dist::> prefix ensures Exotic will B<only> load recipes bundled inside your distribution's local directory tree,
+preventing unexpected downloads from the public recipe registry. If the user already has a compatible version installed
+on their OS (and the spec doesn't require an isolated sandbox), Exotic will probe and use the system copy without
+compiling anything.
 
-=item 4. B<Sandboxed fallback providers>
+=head1 METHODS
 
-If no recipe exists, queries configured non-mutating providers (such as C<xrepo> or C<vcpkg>). Host-mutating system
-managers like C<apt> and C<brew> are never invoked implicitly.
+All functions can be called as class methods (C<< Exotic->cflags(...) >>) or imported into your package.
 
-=back
+=head2 C<install( $spec, %opts )>
 
-=head1 EXPORTS
+Resolves, compiles (if necessary), and installs the given package specification into the sandboxed store.
 
-C<use Exotic;> exports all functions below into the caller's namespace. You may pass an explicit import list (C<use
-Exotic qw(install cflags);>) or suppress exports completely (C<use Exotic ();>).
+    my $receipt = Exotic->install('libsdl3@^3.2[+wayland]');
 
-Exported functions:
+=over
 
-    install  ensure  info  test  search  list  update  providers
-    cflags   libs    ffi_libs    xs_args lock  install_locked
+=item * C<$spec> I<(String | Exotic::Spec)>: Package specification (e.g. C<'libpng@~1.6'>).
 
-All exported functions delegate directly to the corresponding C<Exotic> class method.
+=item * C<%opts>: Optional resolution parameters:
 
-=head1 CLASS METHODS
+=over
 
-=head2 install
+=item * C<target => $triple>: Target triple (e.g. C<'linux-x86_64-gnu-static'>).
 
-    my $receipt = Exotic->install($spec, %opts);
+=item * C<force => $bool>: Force re-compilation even if cached in store.
 
-Resolves and (if necessary) builds or installs C<$spec>, returning an L<Exotic::Receipt> covering the package and its
-transitive dependencies.
+=item * C<skip_test => $bool>: Skip C<on_test> smoke test suite.
 
-Common options in C<%opts>:
-
-=over 4
-
-=item * C<target> — Target triple (e.g., C<'linux-x86_64'>, C<'windows-x86_64'>, C<'darwin-arm64'>).
-
-=item * C<abi> — Explicit ABI hashref (as returned by C<< Exotic::Store->detect_abi >>).
-
-=item * C<sysroot> — Sysroot directory for cross-target probing and builds.
-
-=item * C<dist_dir> — Explicit root directory for resolving C<dist::> recipes.
-
-=item * C<version> — Version constraint override (merged with any C<@version> in C<$spec>).
-
-=item * C<with>, C<without> — Arrayrefs of feature names to enable or disable.
-
-=item * C<opts> — Hashref of key/value option overrides.
-
-=item * C<force> — Boolean; rebuild even if already cached in the store.
-
-=item * C<skip_test> — Boolean; skip running recipe C<on_test> hooks.
+=item * C<pin => $bool>: Pin this build as a GC root (default: true).
 
 =back
 
-=head2 ensure
+=back
 
-    my $receipt = Exotic->ensure($spec, %opts);
+Returns an L<Exotic::Receipt> object.
 
-Semantic alias for C<install>.
+=head2 C<ensure( $spec, %opts )>
 
-=head2 info
+Alias for C<install>. Ensures the specified package is available and returns its receipt.
+
+=head2 C<info( $spec, %opts )>
 
     my $info = Exotic->info($spec, %opts);
 
-Performs a non-mutating metadata lookup for C<$spec> (honoring C<target>, C<sysroot>, C<dist_dir>, and option
-overrides) without downloading or building anything. Returns a hashref describing the package, version, options,
-prerequisites, and installed status (with C<receipt> populated if already installed or probed).
+Inspects a package without building it, returning metadata such as available versions, description, homepage, options
+schema, and dependency requirements.
 
 =head2 test
 
@@ -187,34 +175,50 @@ prerequisites, and installed status (with C<receipt> populated if already instal
 Runs resolution with C<skip_test =E<gt> false> (defaulting C<force =E<gt> true>) to execute and verify recipe
 C<on_test> hooks.
 
-=head2 cflags
+=head2 C<cflags( $spec, %opts )>
 
-    my $flags = Exotic->cflags($spec, %opts);
+Returns the compiler C<include> and definition flags as a single string suitable for C<INC> or C<CFLAGS>:
 
-Ensures C<$spec> is available and returns a compiler flag string (C<-I... -D...>). Accepts formatting options C<msvc>
-(boolean).
+    my $inc = Exotic->cflags('libzstd');
+    # "-I/path/to/store/libzstd/.../include"
 
-=head2 libs
+=head2 C<libs( $spec, %opts )>
 
-    my $flags = Exotic->libs($spec, %opts);
+Returns the linker directory and library flags as a single string suitable for C<LIBS> or C<LDFLAGS>:
 
-Ensures C<$spec> is available and returns a linker flag string (C<-L... -Wl,-rpath,... -l...>). Accepts formatting
-options C<msvc>, C<static>, C<rpath>, and C<os>.
+    my $link = Exotic->libs('libzstd', static => 1);
+    # "-L/path/to/store/libzstd/.../lib -lzstd"
 
-=head2 ffi_libs
+Options:
+
+=over
+
+=item * C<static => 1>: Emit static archives and preserve transitive system link libraries.
+
+=item * C<msvc => 1>: Emit MSVC-style syntax (C</LIBPATH:... foo.lib>) instead of GCC (C<-L... -lfoo>).
+
+=back
+
+=head2 C<ffi_libs( $spec, %opts )>
+
+In list context, returns all shared library files provided by the package. In scalar context, returns the primary
+shared library path.
 
     my @paths = Exotic->ffi_libs($spec, %opts);
     my $path  = Exotic->ffi_libs($spec, %opts);
+    my $so    = scalar Exotic->ffi_libs('libsqlite3');
 
 Ensures C<$spec> is available and returns shared library paths suitable for FFI loading. In list context returns all
 shared libraries in the closure; in scalar context returns the primary shared library path.
 
-=head2 xs_args
+=head2 C<xs_args( $spec, %opts )>
 
-    my %eumm_args = Exotic->xs_args($spec, %opts);
+Returns a key-value list suitable for passing directly into L<ExtUtils::MakeMaker>'s C<WriteMakefile>:
 
-Ensures C<$spec> is available and returns C<< (INC => ..., LIBS => [...]) >> suitable for passing directly to
-L<ExtUtils::MakeMaker/WriteMakefile>.
+    WriteMakefile(
+        NAME => 'My::XS',
+        Exotic->xs_args('dist::libsqlite3', static => 1),
+    );
 
 =head2 search
 
@@ -250,26 +254,39 @@ Returns a list of hashrefs describing known providers (C<id>, C<available>, C<sy
 Accesses or swaps the process-wide default L<Exotic::Resolver> instance (useful for custom stores, isolated testing, or
 custom repository configurations).
 
-=head2 lock
+=head2 C<lock( $spec, %opts )>
 
-    my $lock = Exotic->lock(\@specs, %opts);
+Generates an C<exotic.lock> lockfile for reproducible deployments.
+
+    my $lockfile = Exotic->lock(['libsdl3', 'zlib'], file => 'exotic.lock', merge => 1);
 
 Plans dependency DAGs without building and writes an L<Exotic::Lockfile>. Accepts C<file> (default C<'exotic.lock'>),
 C<merge>, C<no_write>, plus resolver options (C<target>, C<abi>, C<sysroot>, C<dist_dir>).
 
-=head2 install_locked
+=head2 C<install_locked( $file, %opts )>
 
     my @root_receipts = Exotic->install_locked($file, %opts);
 
-Reads F<exotic.lock> (default C<'exotic.lock'>) and installs all entries matching the target ABI, verifying
-C<recipe_hash> and resulting store digests when C<< strict => true >> (the default).
+Reads F<exotic.lock> (default C<'exotic.lock'>) and installs all entries matching the target ABI with strict
+cryptographic digest verification.
 
-=head2 env_for
+=head2 C<env_for( $specs, %opts )>
 
-    my ($receipt, $merged_env, $delta_env) = Exotic->env_for(\@specs, %opts);
+Calculates the complete merged environment required to run binaries or link against the given package(s).
 
-Ensures C<@specs>, combines their receipts, and returns the combined L<Exotic::Receipt>, full merged environment
-hashref, and changed-keys-only delta hashref.
+    my ($combined_receipt, $merged_env, $delta_env) = Exotic->env_for(['cmake', 'ninja']);
+
+Returns a 3-element list:
+
+=over
+
+=item 1. Combined L<Exotic::Receipt> object representing all dependencies.
+
+=item 2. Hashref of the complete updated environment (C<%ENV> merged with paths).
+
+=item 3. Hashref containing only the changed keys (useful for shell exporting).
+
+=back
 
 =head2 providers
 
@@ -279,21 +296,30 @@ Returns a list of hashrefs describing registered providers (C<id>, C<available>,
 C<system_mutating>, C<supports_cross>). By default filters to providers supporting the current host OS (or C<os> /
 C<target> in C<%opts>); pass C<< all => true >> to include every provider.
 
-=head1 ENVIRONMENT
+=head1 ENVIRONMENT VARIABLES
 
-=over 4
+Exotic's sane defaults can be overridden by setting these environment vars:
+
+=over
 
 =item C<EXOTIC_STORE>
 
 Overrides the sandbox store root directory.
 
+The defaults are C<~/.local/share/exotic/store> on Unix and C<%LOCALAPPDATA%\exotic\store> on Windows.
+
 =item C<EXOTIC_CACHE>
 
 Overrides the cache root directory (downloads and synced Git recipe repos).
 
+The default is C<~/.cache/exotic>).
+
 =item C<EXOTIC_RECIPES>
 
-C<PATH>-separated list of local recipe override directories checked before remote repositories.
+C<PATH>-separated (semicolon- or colon-separated) list of local recipe lookup directories checked before remote
+repositories.
+
+You'd set this if you've customized a recipe and haven't contributed it to the original dev yet.
 
 =item C<EXOTIC_DIST_DIR>
 
@@ -309,11 +335,88 @@ Overrides the default remote recipe repository URL, branch, pinned commit/tag, o
 
 =item C<EXOTIC_OFFLINE>
 
-When truthy, disables remote network downloads and Git syncing.
+Set to C<1> to forbid any network access. Remote network downloads and even git syncing will all fail.
 
 =item C<EXOTIC_JOBS>
 
-Default parallel build job count (default: C<4>).
+Number of parallel compilation jobs passed to make, ninja, and cmake (default: C<4>).
+
+=back
+
+=head1 SPEC SYNTAX
+
+Package requests follow a canonical grammar parsed by L<Exotic::Spec>:
+
+    [provider "::"] name ["@" version_expr] ["[" option_list "]"]
+
+Examples:
+
+    7zip
+    recipe::ninja@1.12.1
+    dist::zlib
+    xrepo::libsdl3@^3.2
+    fmt[+header_only]
+    libsdl3@>=3.0, <4.0[+wayland,-x11,cxxstd=20]
+    vcpkg::zlib:x64-linux@1.3.1
+
+=over
+
+=item B<Provider prefixes>
+
+=over
+
+=item * C<recipe::> — Forces resolution from Exotic recipes into the sandbox store.
+
+=item * C<dist::> — Resolves a recipe bundled inside the current distribution's C<recipes/> directory (or C<--dist-dir> / C<EXOTIC_DIST_DIR>).
+
+=item * C<pkgconfig::>, C<system::> — Read-only host or sysroot probes (never install).
+
+=item * C<xrepo::>, C<vcpkg::> — Sandboxed third-party package managers.
+
+=item * C<apt::>, C<brew::> — System OS package managers (only invoked when explicitly requested).
+
+=back
+
+=item B<Version expressions>
+
+Supports exact versions (C<1.3.1>, C<=1.3.1>), inequalities (C<< >= >>, C<< <= >>, C<< > >>, C<< < >>, C<!=>), SemVer
+ranges (C<^1.2.3>, C<~1.2.3>, C<1.6.x>), C<latest> / C<*>, Git refs (C<#main>), comma-separated AND clauses, and C<||>
+OR branches. See L<Exotic::Version>.
+
+=item B<Options>
+
+Inside C<[...]>: C<+flag> enables a boolean/tristate option, C<-flag> disables it, and C<key=val> (or C<key="quoted
+val">) sets string, enum, or path options.
+
+=back
+
+=head1 RESOLUTION POLICY
+
+For unqualified specs (no C<provider::> prefix), Exotic follows a strict four-step pipeline:
+
+=over
+
+=item 1. B<Sandbox store lookup>
+
+Checks Exotic's content-addressed store (L<Exotic::Store>) for an already-built slot matching the package, version
+constraint, target ABI, and options.
+
+=item 2. B<Read-only host / sysroot probe>
+
+Searches existing host installs (or the configured C<sysroot> when targeting a foreign OS/architecture) via pure-Perl
+C<.pc> parsing and C<PATH> binary version checks (L<Exotic::Probe>). If no version was requested, or the existing
+install satisfies the version constraint, it is reused without modifying the host.
+
+=item 3. B<Sandboxed recipe build>
+
+Loads the recipe via L<Exotic::Repo>, plans and unifies the dependency DAG (resolving C<requires_tool> against the host
+ABI and C<requires> against the target ABI), builds into an isolated staging directory via L<Exotic::Build>, and
+commits atomically to the store.
+
+=item 4. B<Sandboxed fallback providers>
+
+If no recipe exists, queries configured non-mutating providers (such as C<xrepo> or C<vcpkg>). Host-mutating system
+managers like C<apt> and C<brew> are never invoked implicitly.
 
 =back
 

@@ -64,7 +64,7 @@ Accessor methods returning the original string, parsed core segments, prerelease
 
 =head2 Supported Syntax
 
-=over 4
+=over
 
 =item * B<Exact & inequalities:> C<1.2.3>, C<=1.2.3>, C<!=1.2.4>, C<< > >>, C<< >= >>, C<< < >>, C<< <= >>
 

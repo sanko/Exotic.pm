@@ -36,7 +36,7 @@ local C/C++ compiler.
 When cross-compilation is requested, B<Exotic::Provider::Conda> maps target ABIs into Conda's native C<--platform>
 flags:
 
-=over 4
+=over
 
 =item * C<linux-x86_64> E<rarr> C<linux-64>
 

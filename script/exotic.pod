@@ -1,0 +1,245 @@
+=pod
+
+=encoding utf-8
+
+=head1 NAME
+
+exotic - Command-line interface for the Exotic native package manager
+
+=head1 SYNOPSIS
+
+    # Basic usage
+    exotic install <spec>...
+    exotic info <spec>...
+    exotic search <pattern>
+    exotic env <spec>... [-- <command>]
+    exotic test <spec>
+
+    # Common options
+    exotic install -t linux-arm64-static libsdl3
+    exotic info --cflags libpng
+    exotic info --libs -k static libsqlite3
+    exotic info --ffi libsdl3
+
+=head1 DESCRIPTION
+
+C<exotic> is the command-line driver for the Exotic package ecosystem. It provides developer
+workflows for inspecting package metadata, querying compiler/linker flags, building sandboxed
+libraries, managing reproducible lockfiles, executing commands inside dependency environments,
+and garbage-collecting stale builds.
+
+=head1 ACTIONS
+
+=head2 install
+
+Installs one or more package specifications into the sandboxed store.
+
+    exotic install libsdl3
+    exotic install 'libsdl3@^3.2[+wayland,-x11]'
+    exotic install -k static libzstd
+    exotic install --locked
+
+Options:
+
+=over
+
+=item * C<--locked>: Install strictly from an existing C<exotic.lock> lockfile.
+
+=item * C<--lock=PATH>: Specify a custom lockfile path (default: C<exotic.lock>).
+
+=item * C<--no-strict>: Bypass cryptographic C<recipe_hash> tampering checks when installing locked files.
+
+=item * C<--force>: Rebuild the package even if a matching store slot is already present.
+
+=item * C<--skip-test>: Skip the recipe's C<on_test> smoke testing suite.
+
+=item * C<--json>: Output installed receipt details formatted as JSON.
+
+=back
+
+=head2 info
+
+Displays comprehensive metadata about a package, its available versions, target configurations,
+and prerequisite graph.
+
+    exotic info libsdl3
+    exotic info -t windows-x86_64-msvc-static 'libsdl3[-shared]'
+    exotic info --json libpng
+
+Flag projections (only valid if the package is already installed):
+
+=over
+
+=item * C<--cflags>: Emit only preprocessor include flags (C<-I...>) and defines (C<-D...>).
+
+=item * C<--libs>: Emit only linker flags (C<-L... -l...>) and system frameworks.
+
+=item * C<--ffi>: Print the exact filesystem path to the primary shared library.
+
+=item * C<--bin>: Print the directory containing executables.
+
+=item * C<--depgraph>: Display the entire resolved dependency DAG as a tree or graph:
+
+    exotic info --depgraph libsdl3
+    exotic info --depgraph --format=dot libsdl3 | dot -Tpng -o graph.png
+
+=back
+
+=head2 env & exec
+
+Configures runtime and build environments.
+
+=head3 Shell Export Mode (env)
+
+Outputs shell commands to configure your current terminal session with the package's environment:
+
+    # Bash / Zsh
+    eval $(exotic env cmake ninja)
+
+    # Fish shell
+    exotic env --shell fish libsdl3 | source
+
+    # PowerShell
+    exotic env --shell pwsh libsdl3 | Invoke-Expression
+
+Options:
+
+=over
+
+=item * C<--shell=TYPE>: Shell syntax to emit: C<sh>, C<bash>, C<zsh>, C<fish>, C<pwsh>, C<cmd>.
+
+=item * C<--all>: Output the entire merged environment rather than only modified variables.
+
+=item * C<--json>: Output changed environment keys and values as a JSON map.
+
+=back
+
+=head3 Direct Execution Mode (exec)
+
+Runs a subprocess inside the isolated package environment without modifying your current shell:
+
+    exotic exec cmake ninja -- cmake --version
+    exotic exec ripgrep -- rg "pattern"
+
+If the executable name matches the package name, you can pass arguments directly:
+
+    exotic env ninja --version
+
+=head2 fetch
+
+Prints the compiler and linker flags for an installed package (compatible with ExtUtils::MakeMaker
+and build scripts):
+
+    exotic fetch libsdl3
+    exotic fetch --cflags libsdl3
+    exotic fetch --libs -k static libsdl3
+    exotic fetch --external libsdl3   # Emits -isystem / /external:I flags
+
+=head2 test
+
+Forces a build and executes the recipe's C<on_test> validation hooks (e.g. compiling a test C/C++
+snippet using the newly staged artifacts):
+
+    exotic test libsdl3
+    exotic test -k static libsdl3
+
+=head2 search
+
+Searches for packages in local directories, configured git repositories, and external providers:
+
+    exotic search sdl
+    exotic search "lib*"
+    exotic search --all "zlib*"     # Also searches remote providers (xrepo, vcpkg, etc.)
+    exotic search vcpkg::boost
+
+=head2 lock
+
+Resolves a dependency graph across one or more target architectures and records exact versions,
+source URLs, checksums, and dependency digests into C<exotic.lock>:
+
+    exotic lock libsdl3
+    exotic lock -t linux-arm64 -t windows-x64 libsdl3
+    exotic lock --merge 'zlib@1.3.1'
+
+=head2 list
+
+Lists all packages currently installed in the sandboxed store:
+
+    exotic list
+    exotic list libsdl3
+    exotic list --verbose
+
+=head2 remove (or rm)
+
+Removes installed package slots and unpins garbage collection roots:
+
+    exotic remove libsdl3
+    exotic remove --all "lib*"
+    exotic remove 3b89b47e          # Remove by 8-character slot digest prefix
+
+=head2 gc & clean
+
+Prunes unreferenced builds and cleans cached downloads.
+
+    exotic gc                       # Mark-and-sweep prune of unpinned slots
+    exotic gc --dry-run             # Report how many bytes would be freed
+    exotic gc --work                # Clean only temporary build directories
+    exotic gc --lock exotic.lock    # Retain all packages referenced by a lockfile
+    exotic clean --cache            # Wipe downloaded archive tarballs and git clones
+
+=head2 scan
+
+Scans the local store and verifies integrity of all installed slots:
+
+    exotic scan
+    exotic scan --json
+
+Reports missing headers, missing binary paths, or broken receipts.
+
+=head2 export & import
+
+Packs an installed store slot into a relocatable C<.tar.gz> archive or installs an archive into another machine's store:
+
+    exotic export -o sdl3-linux.tar.gz libsdl3
+    exotic import -i sdl3-linux.tar.gz
+
+=head2 repo & providers
+
+Manages remote recipe repositories and inspects third-party package providers:
+
+    exotic list-repo
+    exotic add-repo my-team https://github.com/my-org/recipes.git main
+    exotic rm-repo my-team
+    exotic update-repo
+    exotic providers
+    exotic providers --all
+
+=head1 SPECIFICATION SYNTAX
+
+Package specifications passed on the CLI follow a strict, expressive grammar:
+
+    [provider::]name[/component,...][@version][+[no-]flag,key=val]
+
+=head2 Examples
+
+=over
+
+=item * C<libsdl3> — Default version, shared library.
+
+=item * C<libsdl3[-shared]> — Force static library.
+
+=item * C<libsdl3@^3.2[+wayland,-x11]> — Version constraint with option flags.
+
+=item * C<github::libsdl-org/SDL@3.4.20> — Specific provider syntax.
+
+=item * C<dist::zlib> — Bundled distribution recipe.
+
+=item * C<vcpkg::zlib:x64-windows> — Provider-specific package name.
+
+=back
+
+=head1 SEE ALSO
+
+L<Exotic>, L<Exotic::Recipe>, L<Exotic::Receipt>
+
+=cut

@@ -1,108 +1,150 @@
-=encoding utf8
+=pod
+
+=encoding utf-8
 
 =head1 NAME
 
-Exotic::Receipt - Portable build/probe metadata receipt and compiler/FFI/XS formatter
+Exotic::Receipt - Manifest schema and flags projection for installed Exotic packages
 
 =head1 SYNOPSIS
 
-    use v5.40;
-    use Exotic::Receipt ();
+    use Exotic::Receipt;
 
-    my $r = Exotic::Receipt->read_file('/store/zlib/1.3.1/.../.exotic/receipt.json');
-    say $r->cflags_string;
-    say $r->libs_string;
-    say for $r->ffi_libs;
-    my %eumm = $r->xs_args;
+    my $receipt = Exotic::Receipt->read_file('.exotic/receipt.json');
+
+    say $receipt->name;
+    say $receipt->version;
+    say $receipt->prefix;
+
+    # Extract compiler & linker flags
+    my @cflags = $receipt->cflags_list;
+    my @libs   = $receipt->libs_list(static => 1);
+    my $str    = $receipt->libs_string;
+
+    # Environment
+    my $env = $receipt->build_env;
 
 =head1 DESCRIPTION
 
-B<Exotic::Receipt> is the uniform artifact contract returned by L<Exotic::Store>, L<Exotic::Probe>, L<Exotic::Build>,
-and L<Exotic::Resolver>. It stores identity, paths, linkage metadata, resolved options, and runtime environment
-overrides, and projects them cleanly for CLI output, FFI loaders, and XS builds.
+An C<Exotic::Receipt> records the exact configuration, filesystem paths, compiler flags, link
+dependencies, and Merkle hash digests of an installed package. Every package built or probed by
+Exotic leaves a receipt at C<.exotic/receipt.json> inside its store slot.
 
-=head1 CONSTRUCTOR & ACCESSORS
-
-    my $r = Exotic::Receipt->new(
-        name              => 'libsdl3',
-        version           => '3.2.0',
-        kind              => 'library',   # library | header_only | binary | toolchain | meta
-        source            => 'sandbox',   # sandbox | system
-        provider          => 'recipe',
-        abi_key           => 'linux-x86_64-shared',
-        digest            => $sha256,
-        recipe_hash       => $recipe_sha256,
-        prefix            => $prefix_dir,
-        bin_dirs          => [...],
-        include_dirs      => [...],
-        lib_dirs          => [...],
-        pkgconfig_dirs    => [...],
-        cmake_prefix_dirs => [...],
-        cflags            => [...],
-        defines           => [...],
-        ldflags           => [...],
-        libs              => [...],
-        shared_libs       => [...],
-        static_libs       => [...],
-        options           => {...},
-        dependencies      => [...],
-        env               => {...},
-    );
-
-Scalar fields have direct reader methods; array fields return lists in list context; C<options> and C<env> return
-defensive shallow copies.
+Receipts can be combined (via C<combine>) across a transitive dependency DAG to produce unified,
+deduplicated compiler and linker flags in dependent-first order.
 
 =head1 METHODS
 
-=head2 cflags_list / cflags_string
+=head2 Identity Accessors
 
-    my @flags = $r->cflags_list(msvc => false);
-    my $str   = $r->cflags_string(msvc => false);
+=over
 
-Formats C<include_dirs> (C<-I...> or C</I...>), C<defines> (C<-D...> or C</D...>), and C<cflags>, quoting paths with
-spaces for C<cflags_string>.
+=item * C<$r-E<gt>name>: Package name.
 
-=head2 ldflags_list / libs_list / link_flags_list / libs_string
+=item * C<$r-E<gt>version>: Resolved concrete version string.
 
-    my @ldflags = $r->ldflags_list(os => $^O, static => false, msvc => false, rpath => ...);
-    my @libs    = $r->libs_list(static => false, msvc => false);
-    my $str     = $r->libs_string(%opts);
+=item * C<$r-E<gt>kind>: C<'library'>, C<'header_only'>, C<'binary'>, C<'toolchain'>, or C<'meta'>.
 
-Formats library search paths, automatic C<-Wl,-rpath,...> for sandboxed POSIX shared builds, explicit C<ldflags>, and
-C<-l...> / C<.lib> / static archive arguments.
+=item * C<$r-E<gt>source>: C<'sandbox'> or C<'system'>.
 
-=head2 xs_args
+=item * C<$r-E<gt>provider>: Origin provider ID (e.g. C<'recipe'>, C<'dist'>, C<'pkgconfig'>).
 
-    my %args = $r->xs_args(%opts); # (INC => ..., LIBS => [...])
+=item * C<$r-E<gt>digest>: Full 64-character SHA-256 Merkle hash digest.
 
-Returns arguments suitable for L<ExtUtils::MakeMaker/WriteMakefile>.
+=item * C<$r-E<gt>abi_key>: Target ABI string (e.g. C<'linux-x86_64-shared'>).
 
-=head2 ffi_libs / primary_shared_lib
+=item * C<$r-E<gt>prefix>: Base installation root directory.
 
-Returns all shared library paths or the first shared library path for FFI consumers.
+=back
 
-=head2 build_env
+=head2 Path Accessors
 
-    my $new_env = $r->build_env(\%ENV, os => $^O, path_sep => ...);
+=over
 
-Non-destructively returns a merged environment hashref prepending C<bin_dirs> (and C<lib_dirs> on Windows) to C<PATH>,
-C<lib_dirs> to C<LD_LIBRARY_PATH> / C<DYLD_LIBRARY_PATH>, C<pkgconfig_dirs> to C<PKG_CONFIG_PATH>, C<cmake_prefix_dirs>
-to C<CMAKE_PREFIX_PATH>, and custom C<env> entries.
+=item * C<$r-E<gt>bin_dirs>: List of directories containing executables.
 
-=head2 combine
+=item * C<$r-E<gt>include_dirs>: List of directories containing C/C++ header files.
 
-    my $closure = $root_receipt->combine(@dep_receipts);
+=item * C<$r-E<gt>lib_dirs>: List of directories containing library archives / shared objects.
 
-Merges this receipt with its dependency receipts in dependent-first link order (deduplicating directories keeping first
-occurrence and libraries keeping last occurrence for static linkers).
+=item * C<$r-E<gt>pkgconfig_dirs>: List of directories containing C<.pc> files.
 
-=head2 to_hash / from_hash / to_json / from_json / write_file / read_file
+=item * C<$r-E<gt>cmake_prefix_dirs>: Directories containing CMake package modules.
 
-Serializes and deserializes receipts using UTF-8 canonical L<JSON::PP> with C<core_bools(1)> so core boolean options
-round-trip faithfully. C<write_file> writes atomically via a temporary file rename.
+=back
+
+=head2 Compiler & Linker Flag Projections
+
+=head3 cflags_list( %opts )
+
+Returns a list of preprocessor flags: C<-I<dir>>, C<-D<define>>, and any custom C<cflags>.
+
+Options:
+
+=over
+
+=item * C<msvc =E<gt> 1>: Emit C</I...> and C</D...> instead of C<-I...> and C<-D...>.
+
+=item * C<external =E<gt> 1>: Emit C<-isystem...> (or C</external:I...> on MSVC) to suppress third-party header warnings.
+
+=back
+
+=head3 cflags_string( %opts )
+
+Returns C<cflags_list> joined into a space-separated, shell-quoted string.
+
+=head3 ldflags_list( %opts )
+
+Returns linker directory flags (C<-L<dir>> or C</LIBPATH:<dir>>), runtime library paths (C<-Wl,-rpath,...>),
+Apple C<-framework> flags, and custom LDFLAGS.
+
+=head3 libs_list( %opts )
+
+Returns library link arguments: C<-l<name>> or C<< <name>.lib >>.
+
+Options:
+
+=over
+
+=item * C<static =E<gt> 1>: If static archives (C<.a> or C<.lib>) are recorded, emits the direct path to the archive, followed by any required system libraries (C<syslinks>).
+
+=item * C<msvc =E<gt> 1>: Format as MSVC library names.
+
+=back
+
+=head3 libs_string( %opts )
+
+Returns combined C<ldflags_list> and C<libs_list> joined into a single shell-quoted string.
+
+=head3 ffi_libs()
+
+Returns the list of absolute paths to shared libraries (C<.so>, C<.dylib>, C<.dll>) suitable for
+dynamic loading via Affix or FFI::Platypus.
+
+=head3 xs_args( %opts )
+
+Returns C<( INC =E<gt> $r-E<gt>cflags_string, LIBS =E<gt> [ $r-E<gt>libs_string ] )>.
+
+=head2 Environment & DAG Merging
+
+=head3 build_env( $base_env = \%ENV, %opts )
+
+Returns a new hashref with C<PATH>, C<LD_LIBRARY_PATH>, C<DYLD_LIBRARY_PATH>, C<PKG_CONFIG_PATH>,
+and C<CMAKE_PREFIX_PATH> prepended with the receipt's directories.
+
+=head3 combine( @other_receipts )
+
+Merges this receipt with one or more dependency receipts. Preprocessor include directories are
+ordered dependent-first; link libraries are ordered dependent-first with deduplication ensuring
+correct static archive link resolution.
+
+=head3 for_components( @component_names )
+
+Projections an updated receipt containing only the libraries, defines, and include paths associated
+with the named package components.
 
 =head1 SEE ALSO
 
-L<Exotic::Store>, L<Exotic::Probe>, L<Exotic::Build>, L<Exotic::Resolver>
+L<Exotic>, L<Exotic::Build>, L<Exotic::Recipe>
 
 =cut

@@ -57,7 +57,7 @@ relative to C<sysroot> unless already rooted inside it.
 
 Unified probe entry point:
 
-=over 4
+=over
 
 =item * C<pkgconfig::> provider → calls C<probe_pkgconfig>.
 

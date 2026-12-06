@@ -20,7 +20,7 @@ Exotic::Repo - Sharded recipe discovery, multi-repo Git sync, and HTTPS fallback
 
 B<Exotic::Repo> locates and loads L<Exotic::Recipe> files across:
 
-=over 4
+=over
 
 =item 1. Local override directories (C<$ENV{EXOTIC_RECIPES}> and F<./recipes>),
 checking both sharded (F<< <dir>/<shard>/<pkg>.pl >>) and flat

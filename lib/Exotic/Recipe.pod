@@ -1,135 +1,293 @@
-=encoding utf8
+=pod
+
+=encoding utf-8
 
 =head1 NAME
 
-Exotic::Recipe - Declarative package recipe DSL and cross-target evaluator
+Exotic::Recipe - Specification and DSL for authoring Exotic package recipes
 
 =head1 SYNOPSIS
 
-    # recipes/f/fmt.pl
     use v5.40;
-    use File::Spec ();
     use Exotic::Recipe;
 
-    name        'fmt';
+    name        'libzstd';
+    github      'facebook/zstd';
     kind        'library';
-    description 'A modern formatting library';
-    homepage    'https://fmt.dev';
-    license     'MIT';
+    description 'Zstandard - Fast real-time compression algorithm';
+    license     'BSD-3-Clause';
     driver      'cmake';
 
-    option 'header_only' => (type => 'bool', default => false);
-    option 'shared'      => (type => 'bool', default => true);
+    option 'shared' => (type => 'bool', default => true, desc => 'Build shared library');
+    option 'legacy' => (type => 'bool', default => false, desc => 'Enable legacy format support');
 
-    version '11.0.2' => sub ($ctx) {
-        return {
-            url              => 'https://github.com/fmtlib/fmt/releases/download/11.0.2/fmt-11.0.2.zip',
-            sha256           => '40fc58bebcf38c759e11a7bd8fdc163507d2423ef5058bba7f26280c5b9c5465',
-            strip_components => 1,
-            driver           => ($ctx->option('header_only') ? 'header_only' : 'cmake'),
-        };
+    urls (
+        archive => 'https://github.com/facebook/zstd/releases/download/v$(version)/zstd-$(version).tar.gz',
+        github  => 'https://github.com/facebook/zstd.git',
+    );
+
+    version 'archive:1.5.6' => '4643d5212bc89a5944f744e02dae321317845b33980869686018305f4ae7204c';
+    version 'github:1.5.6'  => 'v1.5.6';
+
+    requires_tool 'cmake@>=3.18';
+
+    on_install sub ($ctx) {
+        my @cfg = (
+            '-DZSTD_BUILD_PROGRAMS=OFF',
+            '-DZSTD_BUILD_TESTS=OFF',
+            '-DZSTD_LEGACY_SUPPORT=' . ($ctx->option('legacy') ? 'ON' : 'OFF'),
+        );
+        $ctx->cmake_install(\@cfg, subdir => 'build/cmake');
     };
 
-    requires_tool 'cmake@>=3.15', when => '-header_only';
-
     on_test sub ($ctx) {
-        die "missing header" unless -f File::Spec->catfile($ctx->stage_dir, 'include', 'fmt', 'core.h');
+        $ctx->check_csnippets(test => <<'C');
+    #include <zstd.h>
+    int main(void) {
+        return (ZSTD_versionNumber() > 0) ? 0 : 1;
+    }
+    C
     };
 
 =head1 DESCRIPTION
 
-B<Exotic::Recipe> provides the exported DSL used inside F<.pl> / F<.pm> recipe files and evaluates them into
-target-specific L<Exotic::Recipe::Resolution> objects without executing side effects or build hooks on load.
-Un-packaged F<.pl> recipes loaded via C<load_file> compile in isolated sandbox namespaces with C<# line> file mapping
-and SHA-256 C<recipe_hash> tracking.
+Exotic recipes are declarative Perl scripts that describe how to acquire, configure, build, and test native software
+packages across multiple operating systems, architectures, and compiler toolchains.
 
-=head1 RECIPE DSL FUNCTIONS
+Recipes are loaded lazily in a sandbox without executing arbitrary top-level side effects during resolution.
 
-=over 4
+=head1 RECIPE DECLARATIONS
 
-=item C<name>, C<description>, C<homepage>, C<license>, C<git_url>
+=head2 name( $string )
 
-Set scalar package metadata.
+Sets the unique canonical package name. Must match C<^[A-Za-z0-9_][A-Za-z0-9._+-]*$>.
 
-=item C<github $repo>
+=head2 kind( $string )
 
-Sets the GitHub repository (e.g. C<'libsdl-org/SDL'>) and automatically defaults C<homepage> to
-C<https://github.com/$repo> and C<git_url> to C<https://github.com/$repo.git>.
+Sets the artifact category. Must be one of:
 
-=item C<github_release($filename, %opts)>, C<github_archive(%opts)>
+=over
 
-Helper functions that return a source hashref configured for GitHub assets or source tag archives.
+=item * C<'library'>: Standard compiled native library (default).
 
-=item C<kind $kind>
+=item * C<'header_only'>: C/C++ header collection (no linkable archives or binaries).
 
-One of C<library> (default), C<header_only>, C<binary>, C<toolchain>, or C<meta>.
+=item * C<'binary'>: Standalone executable tool (e.g. C<cmake>, C<ninja>, C<yasm>).
 
-=item C<driver $driver>
+=item * C<'toolchain'>: Compiler or SDK providing runtime environment variables and tools.
 
-Build driver: C<archive>, C<binary>, C<header_only>, C<cmake>, C<meson>, C<autotools>, C<cargo>, C<zig>, or C<custom>.
-May be overridden per source entry.
-
-=item C<option $name, type => ..., default => ..., values => [...], desc => ...>
-
-Declares an accepted option of type C<bool>, C<tristate> (C<on>/C<off>/C<auto>), C<enum>, C<path>, or C<string>.
-C<default> may be a value or a C<sub ($ctx)>.
-
-=item C<version $ver => $source>
-
-Registers a version entry. C<$source> may be a hashref (e.g., C<url>, C<sha256>, C<strip_components>, C<driver>,
-C<cmake_args>), a C<sub ($ctx)> returning a source hashref or C<undef> if unsupported on that target, or an arrayref of
-candidates tried in order (e.g., prebuilt binary first with source fallback).
-
-=item C<requires $spec [, when => $cond]>, C<requires_tool ...>, C<recommends ...>, C<conflicts ...>
-
-Declares linked/runtime dependencies, host build tools, soft recommendations, and conflicts. C<when> accepts a C<sub
-($ctx)> or shorthand string such as C<'+wayland'>, C<'-header_only'>, or C<'ssl=openssl'>.
-
-=item C<on_prepare>, C<on_configure>, C<on_build>, C<on_install>, C<on_test>
-
-Registers one or more C<sub ($build_ctx)> lifecycle callbacks per phase.
+=item * C<'meta'>: Virtual meta-package grouping multiple dependencies.
 
 =back
 
-=head1 CLASS & INSTANCE METHODS (Exotic::Recipe)
+=head2 driver( $string )
 
-=head2 load_file
+Specifies the primary automated build driver. Available drivers:
 
-    my $recipe = Exotic::Recipe->load_file($path, reload => false);
+C<'cmake'>, C<'meson'>, C<'autotools'>, C<'make'>, C<'cargo'>, C<'zig'>, C<'archive'>, C<'header_only'>, C<'custom'>.
 
-Loads, caches, and hashes a recipe file in an isolated namespace.
+If your recipe implements its own compilation steps inside C<on_install>, set the driver to C<'custom'>.
 
-=head2 for_package / for_file
+=head2 github( $owner_repo )
 
-Looks up already-loaded recipe definitions by package name or file path.
+Convenience helper for GitHub projects. Sets default C<homepage>, C<git_url>, and release download paths:
 
-=head2 resolve
+    github 'libsdl-org/SDL';
 
-    my $res = $recipe->resolve(
-        spec     => $spec_or_str,
-        target   => 'linux-x86_64', # or abi => \%abi
-        host_abi => $host_abi,
-        options  => \%extra_opts,
+=head2 option( $name => ( %spec ) )
+
+Declares a configuration option. Exotic validates user input against this schema.
+
+    option 'shared'   => ( type => 'bool',     default => true,   desc => 'Build shared library' );
+    option 'x11'      => ( type => 'tristate', default => 'auto', desc => 'Enable X11 support' );
+    option 'backend'  => ( type => 'enum',     values => [qw(gl vk d3d)], default => 'gl' );
+
+Supported types:
+
+=over
+
+=item * C<'bool'>: Strict boolean (C<true> or C<false>).
+
+=item * C<'tristate'>: Three-state flag (C<'on'>, C<'off'>, or C<'auto'>). If C<'auto'>, recipe can probe if dependencies are satisfied.
+
+=item * C<'enum'>: Must match one value in the C<values> arrayref.
+
+=item * C<'string'>: Freeform string.
+
+=item * C<'path'>: Filesystem path.
+
+=back
+
+=head2 urls( %aliases | @list )
+
+Declares download URL templates. Supports named source aliases (typically C<archive> for tarballs/zips and C<github>
+for Git fallback):
+
+    urls (
+        archive => [
+            'https://www.libsdl.org/release/SDL3-$(version).zip',
+            'https://github.com/libsdl-org/SDL/releases/download/release-$(version)/SDL3-$(version).zip',
+        ],
+        github  => 'https://github.com/libsdl-org/SDL.git',
     );
 
-Evaluates options, selects the best matching version, resolves the target source entry, evaluates C<when>
-prerequisites, and returns an L<Exotic::Recipe::Resolution>.
+The C<$(version)> token is expanded dynamically during resolution.
 
-=head2 resolve_options / select_version / option_schema / declared_versions / hooks
+=head2 version( $key => $source )
 
-Lower-level helpers for option coercion, version selection, schema inspection, and retrieving registered hook
-callbacks.
+Registers a concrete version. If prefixed with an alias name (C<'archive:1.2.3'> vs C<'github:1.2.3'>), Exotic binds
+that source entry to the matching URL template:
 
-=head1 Exotic::Recipe::Context & Exotic::Recipe::Resolution
+    # Archive: scalar value is the SHA-256 checksum
+    version 'archive:3.4.20' => '9850235fa6c9e99631dbe6f30dd620e4fba2e9c879b551a8c479e505e9e3f617';
 
-* B<Exotic::Recipe::Context> is passed to C<default>, C<version>, and C<when> callbacks, providing target helpers
-(C<abi>, C<os>, C<arch>, C<crt>, C<linkage>, C<is_linux>, C<is_windows>, C<is_darwin>, C<is_cross>), host helpers
-(C<host_abi>, C<host_os>, C<host_arch>), C<version>, C<source>, and C<options> / C<option($k)>. *
-B<Exotic::Recipe::Resolution> holds the resolved C<recipe>, C<abi>, C<host_abi>, C<version>, C<source>, C<driver>,
-C<options>, C<requires>, C<requires_tool>, C<recommends>, C<conflicts>, and C<to_info_hash>.
+    # Git: scalar value is the tag, branch, or commit ref
+    version 'github:3.4.20'  => 'release-3.4.20';
+
+    # Inline custom source hashref
+    version '3.2.18' => {
+        url              => 'https://example.com/lib-3.2.18.tar.gz',
+        sha256           => 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        strip_components => 1,
+    };
+
+=head2 requires( @specs [, when => $cond] [, private => 1] )
+
+Declares a runtime or linked library dependency. Resolved against the B<target ABI>.
+
+    requires 'zlib@^1.3';
+    requires 'libx11', 'libxcb', when => sub ($ctx) { $ctx->is_linux };
+
+If C<private => 1> is passed, the dependency is used during compilation but will B<not> leak its flags into downstream
+consumers when linked as a shared library.
+
+=head2 requires_tool( @specs [, when => $cond] )
+
+Declares a build-time tool executable. Resolved against the B<host ABI> (even when cross-compiling).
+
+    requires_tool 'cmake@>=3.16';
+    requires_tool 'ninja', when => sub ($ctx) { $ctx->is_windows };
+
+=head2 patch( $version_constraint, $patch_spec )
+
+Attaches a unified diff patch to specific versions:
+
+    patch '3.4.0', 'patches/fix-ios.patch', sha256 => 'feffa14...';
+    patch '*',     { url => 'https://example.com/patch.diff', sha256 => '...' };
+
+=head1 LIFECYCLE HOOKS
+
+Recipes can define callbacks executed at specific stages of resolution and compilation:
+
+=head2 on_load( sub ($ctx) { ... } )
+
+Runs immediately after the target ABI and user options are resolved. Used to dynamically adjust options, add
+platform-specific dependencies, register system libraries (C<syslinks>), frameworks, and compiler flags:
+
+    on_load sub ($ctx) {
+        if ($ctx->is_windows) {
+            $ctx->add_tool('ninja');
+            $ctx->set_policy('package.cmake_generator.ninja', true);
+        }
+        if (!$ctx->is_shared) {
+            if ($ctx->is_windows) {
+                $ctx->add_syslinks(qw(user32 gdi32 winmm shell32));
+            }
+            elsif ($ctx->is_darwin) {
+                $ctx->add_frameworks(qw(Cocoa Metal IOKit));
+                $ctx->add_syslinks('iconv');
+            }
+            elsif ($ctx->is_linux) {
+                $ctx->add_syslinks(qw(m pthread dl));
+            }
+        }
+    };
+
+=head2 on_install( sub ($ctx) { ... } )
+
+Executes the installation commands inside the staging directory:
+
+    on_install sub ($ctx) {
+        my @args = ('-DBUILD_TESTS=OFF');
+        $ctx->cmake_install(\@args);
+    };
+
+=head2 on_test( sub ($ctx) { ... } )
+
+Runs smoke tests against the staged artifacts before committing the build to the permanent store:
+
+    on_test sub ($ctx) {
+        my $header = File::Spec->catfile($ctx->stage_dir, 'include', 'foo.h');
+        die "Header missing\n" unless -f $header;
+
+        $ctx->check_csnippets(test => <<'C');
+    #include <foo.h>
+    int main(void) { foo_init(); return 0; }
+    C
+    };
+
+=head1 THE CONTEXT OBJECTS
+
+=head2 Recipe Context ($ctx in on_load)
+
+Provides platform inspection and dependency mutation:
+
+=over
+
+=item * C<$ctx-E<gt>os>, C<$ctx-E<gt>arch>, C<$ctx-E<gt>crt>, C<$ctx-E<gt>linkage>
+
+=item * C<$ctx-E<gt>is_windows>, C<$ctx-E<gt>is_linux>, C<$ctx-E<gt>is_darwin>, C<$ctx-E<gt>is_bsd>, C<$ctx-E<gt>is_wasm>, C<$ctx-E<gt>is_android>, C<$ctx-E<gt>is_cross>
+
+=item * C<$ctx-E<gt>is_plat('windows', 'mingw', ...)>
+
+=item * C<$ctx-E<gt>option($key)>, C<$ctx-E<gt>config_set($key, $val)>
+
+=item * C<$ctx-E<gt>add_dep($spec, private => 1, configs => { shared => 1 })>
+
+=item * C<$ctx-E<gt>add_tool($spec)>
+
+=item * C<$ctx-E<gt>add_syslinks(@names)>
+
+=item * C<$ctx-E<gt>add_frameworks(@names)>
+
+=item * C<$ctx-E<gt>add_cflags(@flags)>, C<$ctx-E<gt>add_cxxflags(@flags)>, C<$ctx-E<gt>add_ldflags(@flags)>
+
+=item * C<$ctx-E<gt>set_policy($name, $val)>
+
+=back
+
+=head2 Build Context ($ctx in on_install and on_test)
+
+Inherits all platform inspection methods from Recipe Context, plus filesystem paths and execution tools:
+
+=over
+
+=item * C<$ctx-E<gt>src_dir>: Path to extracted source code.
+
+=item * C<$ctx-E<gt>stage_dir>: Target staging directory (maps to final C<prefix>).
+
+=item * C<$ctx-E<gt>build_dir>: Temporary scratch build directory.
+
+=item * C<$ctx-E<gt>jobs>: Concurrency count (e.g. C<4>).
+
+=item * C<$ctx-E<gt>run(@cmd)>: Execute command in build environment; dies on non-zero exit.
+
+=item * C<$ctx-E<gt>run_in($dir, @cmd)>: Execute command inside specific directory.
+
+=item * C<$ctx-E<gt>cmake_install(\@configs, %opts)>: Invoke CMake configure, build, and install.
+
+=item * C<$ctx-E<gt>meson_install(\@configs, %opts)>: Invoke Meson setup, compile, and install.
+
+=item * C<$ctx-E<gt>autotools_install(\@configs, %opts)>: Invoke ./configure, make, and make install.
+
+=item * C<$ctx-E<gt>check_csnippets(test =E<gt> $code)>: Compile & link C test snippet against staged headers and libraries.
+
+=item * C<$ctx-E<gt>check_cxxsnippets(test =E<gt> $code)>: Compile & link C++ test snippet.
+
+=back
 
 =head1 SEE ALSO
 
-L<Exotic::Build>, L<Exotic::Repo>, L<Exotic::Resolver>, L<Exotic::Spec>
+L<Exotic>, L<Exotic::Build>, L<Exotic::Receipt>
 
 =cut

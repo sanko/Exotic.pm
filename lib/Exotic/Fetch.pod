@@ -25,7 +25,7 @@ cleanly when optional OS tools or TLS modules differ across environments.
 
 =head1 SECURITY
 
-=over 4
+=over
 
 =item * B<TLS & OS fallback:> Remote downloads use L<HTTP::Tiny> with
 C<< verify_SSL => 1 >>. If L<IO::Socket::SSL> is missing on a minimal Perl

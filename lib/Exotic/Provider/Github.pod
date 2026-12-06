@@ -39,7 +39,7 @@ bypassing GitHub's unauthenticated 60 requests/hour IP rate limit.
 
 B<Exotic::Provider::Github> scores release assets to choose the optimal download for the target ABI:
 
-=over 4
+=over
 
 =item * B<Disqualifies:> Checksums (F<.sha256>, F<.md5>), signatures (F<.asc>, F<.sig>), SBOMs, and source tarballs.
 

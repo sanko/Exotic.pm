@@ -23,7 +23,7 @@ configs (F<*Config.cmake> / F<*-config.cmake>) or C<Find*.cmake> modules without
 
 It performs discovery in two stages:
 
-=over 4
+=over
 
 =item 1. B<Pure-Perl Config Scanner:> Searches prefix C<lib/cmake/>,
 C<lib64/cmake/>, C<share/cmake/>, and multiarch directories (including

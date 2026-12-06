@@ -143,6 +143,15 @@ class Exotic::Store {
             elsif ( $os eq 'linux' ) {
                 $crt = ( $Config{libc} // '' ) =~ /musl/i ? 'musl' : 'gnu';
             }
+            elsif ( $os eq 'android' ) {
+                $crt = 'bionic';
+            }
+            elsif ( $os eq 'iphoneos' ) {
+                $crt = 'libsystem';
+            }
+            elsif ( $os eq 'wasm' ) {
+                $crt = 'emscripten';
+            }
             else {
                 $crt = 'system';
             }
@@ -159,16 +168,22 @@ class Exotic::Store {
         my $norm = lc( trim($triple) );
         for my $tok ( split /-/, $norm ) {
             if ( $tok eq 'linux' ||
-                $tok eq 'windows' ||
-                $tok eq 'win32'   ||
-                $tok eq 'mswin32' ||
-                $tok eq 'darwin'  ||
-                $tok eq 'macos'   ||
-                $tok eq 'freebsd' ||
-                $tok eq 'openbsd' ||
-                $tok eq 'netbsd'  ||
-                $tok eq 'android' ) {
-                $found{os} = $tok eq 'macos' ? 'darwin' : $tok;
+                $tok eq 'windows'  ||
+                $tok eq 'win32'    ||
+                $tok eq 'mswin32'  ||
+                $tok eq 'darwin'   ||
+                $tok eq 'macos'    ||
+                $tok eq 'macosx'   ||
+                $tok eq 'ios'      ||
+                $tok eq 'iphoneos' ||
+                $tok eq 'freebsd'  ||
+                $tok eq 'openbsd'  ||
+                $tok eq 'netbsd'   ||
+                $tok eq 'android'  ||
+                $tok eq 'wasm'     ||
+                $tok eq 'emscripten' ) {
+                $found{os}
+                    = ( $tok eq 'macos' || $tok eq 'macosx' ) ? 'darwin' : ( $tok eq 'ios' ) ? 'iphoneos' : ( $tok eq 'emscripten' ) ? 'wasm' : $tok;
             }
             elsif ( $tok =~ /\A(?:x86_64|amd64|x64)\z/ ) {
                 $found{arch} = 'x86_64';
@@ -179,10 +194,13 @@ class Exotic::Store {
             elsif ( $tok =~ /\A(?:i[3-6]86|x86)\z/ ) {
                 $found{arch} = 'x86';
             }
+            elsif ( $tok =~ /\A(?:wasm32|wasm64)\z/ ) {
+                $found{arch} = $tok;
+            }
             elsif ( $tok =~ /\Aarm/ ) {
                 $found{arch} = 'arm';
             }
-            elsif ( $tok =~ /\A(?:gnu|musl|msvc|mingw|bionic|libsystem)\z/ ) {
+            elsif ( $tok =~ /\A(?:gnu|musl|msvc|mingw|bionic|libsystem|emscripten|wasi)\z/ ) {
                 $found{crt} = $tok;
             }
             elsif ( $tok =~ /\A(?:shared|static)\z/ ) {

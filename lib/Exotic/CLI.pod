@@ -23,7 +23,7 @@ C<err>.
 
 =head1 COMMANDS
 
-=over 4
+=over
 
 =item C<info [options] E<lt>specE<gt>>
 
@@ -79,7 +79,7 @@ specs are given, re-locks all existing requests in F<exotic.lock>.
 
 Now also supports:
 
-=over 4
+=over
 
 =item * C<--locked> — Installs exclusively from F<exotic.lock>.
 
@@ -93,7 +93,7 @@ Now also supports:
 
 Runs store garbage collection:
 
-=over 4
+=over
 
 =item * C<--work> — Prunes only temporary staging directories under F<.work/>.
 

@@ -22,7 +22,7 @@ Exotic::Resolver - Four-step package resolution, DAG unification, and cross-targ
 B<Exotic::Resolver> orchestrates L<Exotic::Store>, L<Exotic::Probe>, L<Exotic::Repo>, L<Exotic::Recipe>,
 L<Exotic::Build>, and third-party L<Exotic::Provider> backends according to Exotic's resolution policy:
 
-=over 4
+=over
 
 =item 1. B<Explicit providers:> C<pkgconfig::> and C<system::> run read-only
 probes; C<xrepo::>, C<vcpkg::>, C<apt::>, and C<brew::> delegate to their

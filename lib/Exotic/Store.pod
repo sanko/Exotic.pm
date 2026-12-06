@@ -41,7 +41,7 @@ once complete, preventing partial or corrupt installations from entering the sto
 The 64-character SHA-256 digest (shortened to 8 hex characters in directory names) is computed over canonicalized JSON
 containing:
 
-=over 4
+=over
 
 =item * Package C<name>, concrete C<version>, C<kind>, and C<recipe_hash>.
 

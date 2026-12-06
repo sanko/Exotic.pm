@@ -338,5 +338,176 @@ PERL
     is $r_cm->provider, 'cmake', 'resolved via extsources cmake::CustomZ';
     is $r_cm->version,  '1.3.1', 'matched CMake version';
 };
+subtest Alpha => sub {
+    use v5.40;
+    use Test2::V0;
+    use File::Path       qw(make_path);
+    use File::Spec       ();
+    use File::Temp       qw(tempdir);
+    use Exotic           ();
+    use Exotic::Build    ();
+    use Exotic::Fetch    ();
+    use Exotic::Probe    ();
+    use Exotic::Recipe   ();
+    use Exotic::Repo     ();
+    use Exotic::Resolver ();
+    use Exotic::Store    ();
+    my sub write_file ( $path, $content ) {
+        open my $fh, '>:raw', $path or die $!;
+        print {$fh} $content;
+        close $fh;
+    }
+    subtest 'Aliased urls (archive + github), on_load, variadic requires, private deps & auto-tool' => sub {
+        my $tmp   = tempdir( CLEANUP => 1 );
+        my $rdir  = File::Spec->catdir( $tmp, 'recipes' );
+        my $store = Exotic::Store->new( root => File::Spec->catdir( $tmp, 'store' ) );
+        make_path($rdir);
+
+        # Host tool declared as kind => 'binary'
+        write_file( File::Spec->catfile( $rdir, 'mycmake.pl' ), <<'PERL' );
+use v5.40;
+use File::Path qw(make_path);
+use File::Spec ();
+use Exotic::Recipe;
+name 'mycmake'; kind 'binary'; driver 'custom';
+version '4.5.1' => {};
+on_install sub ($ctx) {
+    my $bin = File::Spec->catdir($ctx->stage_dir, 'bin');
+    make_path($bin);
+    open my $fh, '>', File::Spec->catfile($bin, 'mycmake') or die $!;
+    print {$fh} '1';
+    close $fh;
+};
+PERL
+
+        # Private dependency (must build & link, but must NOT leak into consumer receipt)
+        write_file( File::Spec->catfile( $rdir, 'privdep.pl' ), <<'PERL' );
+use v5.40; use Exotic::Recipe;
+name 'privdep'; kind 'library'; driver 'custom';
+option 'shared' => (type => 'bool', default => false);
+version '1.0.0' => {};
+on_install sub ($ctx) { $ctx->set_meta(libs => ['priv']) };
+PERL
+
+        # Public dependency
+        write_file( File::Spec->catfile( $rdir, 'pubdep.pl' ), <<'PERL' );
+use v5.40; use Exotic::Recipe;
+name 'pubdep'; kind 'library'; driver 'custom';
+version '1.0.0' => {};
+on_install sub ($ctx) { $ctx->set_meta(libs => ['pub']) };
+PERL
+
+        # Advanced recipe using aliased urls, on_load, variadic requires, private + configs, cmake_args, syslinks, frameworks
+        write_file( File::Spec->catfile( $rdir, 'libsdl_adv.pl' ), <<'PERL' );
+use v5.40; use Exotic::Recipe;
+name   'libsdl_adv';
+kind   'library';
+driver 'custom';
+
+option 'shared'  => (type => 'bool',     default => true);
+option 'wayland' => (type => 'tristate', default => 'auto');
+
+urls archive => [
+    'https://mirror1.example.test/SDL-$(version).zip',
+    'https://mirror2.example.test/SDL-$(version).zip',
+];
+urls github => 'https://github.com/libsdl-org/SDL.git';
+
+version 'archive:3.4.20' => 'deadbeef' x 8;
+version 'github:3.4.20'  => 'release-3.4.20';
+
+# Variadic requires mixing tool ('mycmake') + library ('pubdep')
+requires 'mycmake', 'pubdep';
+
+on_load sub ($ctx) {
+    if ($ctx->is_plat('linux') && $ctx->option('wayland') eq 'auto' && !$ctx->is_cross) {
+        $ctx->config_set('wayland', true);
+    }
+    if ($ctx->is_plat('darwin')) {
+        $ctx->add_frameworks('Cocoa', 'Metal');
+    }
+    $ctx->add_dep('privdep', private => true, configs => { shared => true });
+    $ctx->add_syslinks('user32') if $ctx->is_windows && !$ctx->is_shared;
+    $ctx->set_policy('package.cmake_generator.ninja', true) if $ctx->is_windows;
+    $ctx->add_cflags('-DSDL_CUSTOM=1');
+};
+
+cmake_args sub ($ctx) {
+    return ('-DSDL_WLD=' . ($ctx->option('wayland') eq 'on' ? 'ON' : 'OFF'));
+};
+
+on_install sub ($ctx) {
+    # Skip real download for test by clearing URL inside test recipe? No, driver is custom & we resolve without url if needed;
+    # here we check deps & tools injected into Build::Context!
+    $ctx->set_meta(
+        libs => ['SDL3'],
+        env  => {
+            SAW_PRIV => ($ctx->dep('privdep') ? 'yes' : 'no'),
+            SAW_PUB  => ($ctx->dep('pubdep')  ? 'yes' : 'no'),
+        },
+    );
+};
+PERL
+        my $recipe = Exotic::Recipe->load_file( File::Spec->catfile( $rdir, 'libsdl_adv.pl' ) );
+        is [ $recipe->declared_versions ], ['3.4.20'], 'archive:3.4.20 and github:3.4.20 unified into single version 3.4.20';
+
+        # Cross-target resolution checks
+        my $lin_res = $recipe->resolve( target => 'linux-x86_64', host_abi => Exotic::Store->parse_target('linux-x86_64') );
+        is $lin_res->source->{url},                       'https://mirror1.example.test/SDL-3.4.20.zip', 'primary mirror URL expanded';
+        is scalar( $lin_res->source->{mirror_urls}->@* ), 2,                                             'both archive mirrors preserved';
+        is $lin_res->source->{git_fallback}, { git_url => 'https://github.com/libsdl-org/SDL.git', ref => 'release-3.4.20' },
+            'github:3.4.20 attached as git_fallback';
+        is $lin_res->options->{wayland},   'on',               'on_load enabled wayland on native linux';
+        is $lin_res->source->{cmake_args}, ['-DSDL_WLD=ON'],   'cmake_args evaluated after on_load';
+        is [ $lin_res->cflags ],           ['-DSDL_CUSTOM=1'], 'on_load add_cflags captured';
+        ok $lin_res->is_private_dep('privdep'), 'privdep marked private';
+        my $mac_res = $recipe->resolve( target => 'darwin-arm64' );
+        is [ $mac_res->frameworks ], [ 'Cocoa', 'Metal' ], 'on_load added macOS frameworks';
+        my $win_static = $recipe->resolve( spec => 'libsdl_adv[-shared]', target => 'windows-x86_64' );
+        is [ $win_static->syslinks ], ['user32'], 'on_load added user32 for static Windows';
+        ok $win_static->policy('package.cmake_generator.ninja'), 'on_load set ninja generator policy';
+
+        # Test Resolver end-to-end (with local empty-source recipe for build)
+        write_file( File::Spec->catfile( $rdir, 'libsdl_local.pl' ), <<'PERL' );
+use v5.40; use Exotic::Recipe;
+name 'libsdl_local'; kind 'library'; driver 'custom';
+version '1.0.0' => {};
+requires 'mycmake', 'pubdep';
+on_load sub ($ctx) {
+    $ctx->add_dep('privdep', private => true, configs => { shared => true });
+};
+on_install sub ($ctx) {
+    $ctx->set_meta(
+        libs => ['SDL3'],
+        env  => {
+            SAW_PRIV => ($ctx->dep('privdep') ? 'yes' : 'no'),
+            SAW_PUB  => ($ctx->dep('pubdep')  ? 'yes' : 'no'),
+        },
+    );
+};
+PERL
+        my $repo = Exotic::Repo->new( cache_dir => File::Spec->catdir( $tmp, 'cache' ), local_dirs => [$rdir], use_default_paths => false,
+            offline => true );
+        my $resolver = Exotic::Resolver->new(
+            store         => $store,
+            repo          => $repo,
+            build         => Exotic::Build->new( store => $store, fetch => Exotic::Fetch->new( download_dir => $tmp ) ),
+            probe_factory => sub ( $abi, %o ) { Exotic::Probe->new( use_default_paths => false ) }
+        );
+        my $host   = Exotic::Store->detect_abi;
+        my $target = ( $host->{os} eq 'linux' && $host->{arch} eq 'arm64' ) ? 'linux-x86_64' : 'linux-arm64';
+        my $r      = $resolver->resolve( 'libsdl_local', target => $target, host_abi => $host );
+        is $r->env->{SAW_PRIV}, 'yes',             'private dep was built and passed to build context';
+        is $r->env->{SAW_PUB},  'yes',             'public dep was built and passed to build context';
+        is [ $r->libs ],        [ 'SDL3', 'pub' ], 'private dep excluded from downstream Receipt->combine libs';
+        my @priv = $store->list( name => 'privdep' );
+        is scalar(@priv),     1,                   'privdep built';
+        is $priv[0]->abi_key, $target . '-shared', 'configs => { shared => true } honored on privdep';
+        my @cm = $store->list( name => 'mycmake' );
+        is scalar(@cm),     1,                                  'kind => binary in requires auto-detected as host tool';
+        is $cm[0]->abi_key, $store->abi_key( $host, 'binary' ), 'auto-detected tool built for HOST ABI, not target';
+    };
+    done_testing;
+};
 #
 done_testing;

@@ -27,7 +27,7 @@ staged output tree, and commits the build atomically into L<Exotic::Store>.
 
 =head1 BUILD DRIVERS
 
-=over 4
+=over
 
 =item C<archive> / C<binary>
 
@@ -105,7 +105,7 @@ populate the returned L<Exotic::Receipt> (using the final store prefix rather th
 
 Executes (or retrieves from cache) the build for an L<Exotic::Recipe::Resolution>. Accepted C<%opts>:
 
-=over 4
+=over
 
 =item * C<dep_receipts> — Arrayref of target L<Exotic::Receipt> dependencies (wires C<PKG_CONFIG_PATH> and C<CMAKE_PREFIX_PATH>).
 
@@ -131,7 +131,7 @@ Reader accessors returning the configured L<Exotic::Store>, L<Exotic::Fetch>, an
 
 Every recipe hook (C<sub ($ctx) { ... }>) receives an B<Exotic::Build::Context> instance with the following methods:
 
-=over 4
+=over
 
 =item * B<Metadata & ABI:> C<recipe>, C<resolution>, C<abi>, C<host_abi>, C<version>, C<source>, C<driver>, C<options>, C<option($k)>, C<os>, C<arch>, C<crt>, C<linkage>, C<is_linux>, C<is_windows>, C<is_darwin>, C<is_cross>.
 

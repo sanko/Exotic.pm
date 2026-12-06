@@ -125,8 +125,10 @@ subtest 'Starter recipes in ./recipes evaluate across Windows and Linux targets'
     is $zlib_info->{version}, '1.3.1', 'zlib version';
     #
     my $sdl_info = $resolver->info( 'recipe::libsdl3', target => 'linux-x86_64' );
-    is $sdl_info->{version},       '3.2.18',                    'libsdl3 version';
-    is $sdl_info->{requires_tool}, [ 'cmake@>=3.16', 'ninja' ], 'libsdl3 declares cmake + ninja tools';
+    is $sdl_info->{version},       '3.4.20',         'libsdl3 version';
+    is $sdl_info->{requires_tool}, ['cmake@>=3.16'], 'libsdl3 on linux uses cmake tool';
+    my $sdl_win = $resolver->info( 'recipe::libsdl3', target => 'windows-x86_64' );
+    is $sdl_win->{requires_tool}, [ 'cmake@>=3.16', 'ninja' ], 'libsdl3 on windows adds ninja tool';
     #
     my $cm_win = $resolver->info( 'recipe::cmake', target => 'windows-x86_64' );
     is $cm_win->{version}, '4.5.1',   'cmake version';

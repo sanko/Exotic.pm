@@ -292,8 +292,11 @@ class Exotic::Resolver {
     }
 
     # Plan target recipe dependency DAG, unifying versions/options and checking conflicts/cycles
+    # Plan target recipe dependency DAG, unifying versions/options and checking conflicts/cycles
     method _plan_recipe_dag ( $root_spec, $abi, $host_abi, %opts ) {
-        my %specs = ( $root_spec->name => $root_spec );
+        my $include_tools = $opts{include_tools} // false;
+        my $from_recipes  = $opts{from_recipes}  // false;
+        my %specs         = ( $root_spec->name => $root_spec );
         my %res_map;
         my %is_tool_map;
         my %visiting;
@@ -307,12 +310,18 @@ class Exotic::Resolver {
             return if $visited{$name};
             $visiting{$name}    = true;
             $is_tool_map{$name} = true if $is_tool;
-            my $spec     = $specs{$name};
-            my $is_root  = ( $name eq $root_spec->name && !$is_tool );
-            my $p_id     = $spec->provider // '';
-            my $curr_abi = $is_tool ? $host_abi : $abi;
+            my $spec    = $specs{$name};
+            my $is_root = ( $name eq $root_spec->name && !$is_tool );
+            my $p_id    = $spec->provider // '';
+            my $recipe  = $p_id eq 'dist' ? $repo->load_from_dirs( $name, $self->_resolve_dist_dirs(%opts) ) :
+                ( $p_id eq '' || $p_id eq 'recipe' ? $repo->load($name) : undef );
 
-            if ( !( $is_root && $opts{force} ) && $p_id ne 'recipe' && $p_id ne 'dist' ) {
+            if ( !$is_tool && $recipe && ( $recipe->kind eq 'binary' || $recipe->kind eq 'toolchain' ) && !$is_root ) {
+                $is_tool = true;
+                $is_tool_map{$name} = true;
+            }
+            my $curr_abi = $is_tool ? $host_abi : $abi;
+            if ( !$from_recipes && !( $is_root && $opts{force} ) && $p_id ne 'recipe' && $p_id ne 'dist' ) {
                 if ( defined $self->probe_satisfied( $spec, $curr_abi, %opts ) ) {
                     $visiting{$name} = false;
                     $visited{$name}  = true;
@@ -320,7 +329,6 @@ class Exotic::Resolver {
                     return;
                 }
             }
-            my $recipe = $p_id eq 'dist' ? $repo->load_from_dirs( $name, $self->_resolve_dist_dirs(%opts) ) : $repo->load($name);
             if ( !$recipe ) {
                 die "Bundled dist recipe '$name' not found in dist\n" if $p_id eq 'dist';
                 $visiting{$name} = false;
@@ -342,12 +350,14 @@ class Exotic::Resolver {
                 else {
                     $specs{$dn} = $dep_spec;
                 }
-                $visit->( $dn, [ @$stack, $name ], false );
+                $visit->( $dn, [ @$stack, $name ], $is_tool );
             }
-            for my $tool_spec ( $res->requires_tool ) {
-                my $tn = $tool_spec->name;
-                $specs{$tn} //= $tool_spec;
-                $visit->( $tn, [ @$stack, "$name (tool)" ], true );
+            if ($include_tools) {
+                for my $tool_spec ( $res->requires_tool ) {
+                    my $tn = $tool_spec->name;
+                    $specs{$tn} //= $tool_spec;
+                    $visit->( $tn, [ @$stack, "$name (tool)" ], true );
+                }
             }
             $visiting{$name} = false;
             $visited{$name}  = true;
@@ -483,6 +493,36 @@ class Exotic::Resolver {
         die "Package '" . $spec->to_string . "' not found\n";
     }
 
+    method _combine_cached_closure ( $root_r, $abi, $host_abi ) {
+        my @deps = $root_r->dependencies;
+        return $root_r unless @deps;
+        my %priv;
+        if ( my $rec = $repo->load( $root_r->name ) ) {
+            try {
+                my $res = $rec->resolve( abi => $abi, host_abi => $host_abi, options => $root_r->options );
+                %priv = $res->private_deps->%*;
+            }
+            catch ($e) { };
+        }
+        my @closure;
+        my %seen = ( ( $root_r->digest // $root_r->name ) => true );
+        my @q    = @deps;
+        while ( my $d = shift @q ) {
+            next if !defined($d) || $d eq '' || $seen{$d};
+            $seen{$d} = true;
+            my $dr;
+            try { $dr = $store->find_by_digest($d) } catch ($e) {
+                $dr = undef
+            };
+            next unless defined $dr;
+            next if $dr->kind eq 'binary' || $dr->kind eq 'toolchain';
+            next if $priv{ $dr->name };
+            push @closure, $dr;
+            push @q,       $dr->dependencies;
+        }
+        return @closure ? $root_r->combine(@closure) : $root_r;
+    }
+
     method resolve ( $target, %opts ) {
         my $spec     = to_spec( $target, %opts );
         my $host_abi = $opts{host_abi} // Exotic::Store->detect_abi;
@@ -509,16 +549,17 @@ class Exotic::Resolver {
         if ( !defined($prov_id) && !$opts{force} ) {
             if ( my $cached = store_matches_spec( $store, $spec, $abi ) ) {
                 $store->add_root($cached) if $opts{pin} // true;
+                my $combined = $self->_combine_cached_closure( $cached, $abi, $host_abi );
                 if ( $spec->has_components ) {
-                    return $cached->for_components( $spec->components );
+                    return $combined->for_components( $spec->components );
                 }
                 elsif ( $cached->has_components ) {
                     if ( my $rec = $repo->load( $spec->name ) ) {
                         my @def_comp = $rec->default_components;
-                        return $cached->for_components(@def_comp) if @def_comp;
+                        return $combined->for_components(@def_comp) if @def_comp;
                     }
                 }
-                return $cached;
+                return $combined;
             }
             if ( my $sys = $self->probe_for( $abi, %opts )->probe($spec) ) {
                 return $sys;
@@ -529,14 +570,16 @@ class Exotic::Resolver {
         my $is_dist     = ( $prov_id // '' ) eq 'dist';
         my $root_recipe = $is_dist ? $repo->load_from_dirs( $spec->name, $self->_resolve_dist_dirs(%opts) ) : $repo->load( $spec->name );
         if ($root_recipe) {
-            my ( $topo, $specs, $res_map ) = $self->_plan_recipe_dag( $spec, $abi, $host_abi, %opts );
+            my ( $topo, $specs, $res_map, $is_tool_map ) = $self->_plan_recipe_dag( $spec, $abi, $host_abi, %opts );
             my %built;
             for my $pkg_name (@$topo) {
-                my $pspec   = $specs->{$pkg_name};
-                my $p_id    = $pspec->provider // '';
-                my $is_root = ( $pkg_name eq $spec->name );
+                my $pspec    = $specs->{$pkg_name};
+                my $p_id     = $pspec->provider          // '';
+                my $is_tool  = $is_tool_map->{$pkg_name} // false;
+                my $curr_abi = $is_tool ? $host_abi : $abi;
+                my $is_root  = ( $pkg_name eq $spec->name && !$is_tool );
                 if ( !( $is_root && $opts{force} ) && $p_id ne 'recipe' && $p_id ne 'dist' ) {
-                    if ( my $hit = $self->probe_satisfied( $pspec, $abi, %opts ) ) {
+                    if ( my $hit = $self->probe_satisfied( $pspec, $curr_abi, %opts ) ) {
                         if ( !$is_root && $pspec->has_components && $hit->has_components ) {
                             $hit = $hit->for_components( $pspec->components );
                         }
@@ -545,10 +588,10 @@ class Exotic::Resolver {
                     }
                 }
                 if ( my $res = $res_map->{$pkg_name} ) {
-                    my @dep_receipts = map { $built{ $_->name } } $res->requires;
+                    my @dep_receipts  = map { $built{ $_->name } } grep { !$is_tool_map->{ $_->name } } $res->requires;
+                    my @tool_receipts = map { $built{ $_->name } } grep { $is_tool_map->{ $_->name } } $res->requires;
 
                     # Build tools ALWAYS resolve against host_abi
-                    my @tool_receipts;
                     for my $tspec ( $res->requires_tool ) {
                         push @tool_receipts,
                             $self->resolve(
@@ -575,11 +618,22 @@ class Exotic::Resolver {
                     $built{$pkg_name} = $b;
                 }
                 else {
-                    $built{$pkg_name} = $self->_resolve_sandbox_fallback( $pspec, $abi, $host_abi, %opts );
+                    $built{$pkg_name} = $self->_resolve_sandbox_fallback( $pspec, $curr_abi, $host_abi, %opts );
+                }
+            }
+            my %public;
+            my @q = ( $spec->name );
+            while ( my $cur = shift @q ) {
+                my $cres = $res_map->{$cur} // next;
+                for my $d ( $cres->requires ) {
+                    my $dn = $d->name;
+                    next if $is_tool_map->{$dn} || $cres->is_private_dep($dn) || $public{$dn};
+                    $public{$dn} = true;
+                    push @q, $dn;
                 }
             }
             my $root_r       = $built{ $spec->name };
-            my @closure_deps = map { $built{$_} } grep { $_ ne $spec->name } reverse @$topo;
+            my @closure_deps = map { $built{$_} } grep { $public{$_} } reverse @$topo;
             my $combined     = @closure_deps ? $root_r->combine(@closure_deps) : $root_r;
             return $combined->for_components( $spec->components ) if $spec->has_components;
             if ( $root_recipe && ( my @def_comp = $root_recipe->default_components ) ) {
@@ -593,12 +647,13 @@ class Exotic::Resolver {
     }
 
     method plan ( $target, %opts ) {
-        my $spec        = to_spec( $target, %opts );
-        my $host_abi    = $opts{host_abi} // Exotic::Store->detect_abi;
-        my $abi         = resolve_target_abi(%opts);
-        my $prov_id     = $spec->provider;
-        my $is_dist     = ( $prov_id // '' ) eq 'dist';
-        my $root_recipe = $is_dist ? $repo->load_from_dirs( $spec->name, $self->_resolve_dist_dirs(%opts) ) : $repo->load( $spec->name );
+        my $spec         = to_spec( $target, %opts );
+        my $from_recipes = $opts{from_recipes} // false;
+        my $host_abi     = $opts{host_abi}     // Exotic::Store->detect_abi;
+        my $abi          = resolve_target_abi(%opts);
+        my $prov_id      = $spec->provider;
+        my $is_dist      = ( $prov_id // '' ) eq 'dist';
+        my $root_recipe  = $is_dist ? $repo->load_from_dirs( $spec->name, $self->_resolve_dist_dirs(%opts) ) : $repo->load( $spec->name );
         if ( !$root_recipe && ( $prov_id // '' ) ne 'recipe' && !$is_dist ) {
             my $r = $self->probe_satisfied( $spec, $abi, %opts );
             if ($r) {
@@ -616,7 +671,9 @@ class Exotic::Resolver {
                             recipe_hash  => $r->recipe_hash,
                             options      => $r->options,
                             dependencies => [ $r->dependencies ],
+                            dep_names    => [],
                             tools        => [],
+                            is_tool      => false,
                             is_root      => true
                         }
                     ]
@@ -633,9 +690,9 @@ class Exotic::Resolver {
             my $pspec    = $specs->{$pkg_name};
             my $p_id     = $pspec->provider          // '';
             my $is_tool  = $is_tool_map->{$pkg_name} // false;
-            my $is_root  = ( $pkg_name eq $spec->name && !$is_tool );
             my $curr_abi = $is_tool ? $host_abi : $abi;
-            if ( !( $is_root && $opts{force} ) && $p_id ne 'recipe' && $p_id ne 'dist' ) {
+            my $is_root  = ( $pkg_name eq $spec->name && !$is_tool );
+            if ( !$from_recipes && !( $is_root && $opts{force} ) && $p_id ne 'recipe' && $p_id ne 'dist' ) {
                 if ( my $hit = $self->probe_satisfied( $pspec, $curr_abi, %opts ) ) {
                     $digest_by_name{$pkg_name} = $hit->digest // ( $hit->name . '@' . ( $hit->version // 'unknown' ) );
                     push @entries,
@@ -651,6 +708,7 @@ class Exotic::Resolver {
                         recipe_hash  => $hit->recipe_hash,
                         options      => $hit->options,
                         dependencies => [ $hit->dependencies ],
+                        dep_names    => [],
                         tools        => [],
                         is_tool      => $is_tool ? true : false,
                         is_root      => $is_root ? true : false
@@ -658,12 +716,14 @@ class Exotic::Resolver {
                     next;
                 }
             }
-            my $res         = $res_map->{$pkg_name} // next;
+            my $res         = $res_map->{$pkg_name} // die "Cannot plan non-recipe dependency '$pkg_name' for '" . $spec->to_string . "'\n";
             my $rec         = $res->recipe;
-            my @dep_names   = map { $_->name } $res->requires;
-            my @dep_digests = map { $digest_by_name{$_} // $_ } @dep_names;
-            my @tool_names  = map { $_->name } $res->requires_tool;
-            my $digest      = $store->compute_digest(
+            my @dep_names   = map { $_->name } grep { !$is_tool_map->{ $_->name } } $res->requires;
+            my @dep_digests = map { $digest_by_name{$_} } @dep_names;
+            my %tool_seen;
+            my @tool_names = grep { !$tool_seen{$_}++ }
+                ( ( map { $_->name } grep { $is_tool_map->{ $_->name } } $res->requires ), ( map { $_->name } $res->requires_tool ) );
+            my $digest = $store->compute_digest(
                 name         => $rec->name,
                 version      => $res->version,
                 kind         => $rec->kind,
@@ -688,7 +748,8 @@ class Exotic::Resolver {
                 source_url    => $src->{url},
                 source_sha256 => $src->{sha256},
                 options       => $res->options,
-                dependencies  => \@dep_names,
+                dependencies  => \@dep_digests,
+                dep_names     => \@dep_names,
                 tools         => \@tool_names,
                 is_tool       => $is_tool ? true : false,
                 is_root       => $is_root ? true : false
@@ -698,17 +759,17 @@ class Exotic::Resolver {
     }
 
     method depgraph ( $spec_target, %opts ) {
-        my %plan = $self->plan( $spec_target, %opts );
+        my %plan = $self->plan( $spec_target, %opts, include_tools => true, from_recipes => true );
         my %adj;
         my %info_by_name;
         for my $e ( $plan{entries}->@* ) {
             my $n = $e->{name};
             $info_by_name{$n} = $e;
             $adj{$n} //= [];
-            for my $dn ( $e->{dependencies}->@* ) {
+            for my $dn ( ( $e->{dep_names} // [] )->@* ) {
                 push $adj{$n}->@*, { name => $dn, is_tool => false } unless grep { $_->{name} eq $dn } $adj{$n}->@*;
             }
-            for my $tn ( $e->{tools}->@* ) {
+            for my $tn ( ( $e->{tools} // [] )->@* ) {
                 push $adj{$n}->@*, { name => $tn, is_tool => true } unless grep { $_->{name} eq $tn } $adj{$n}->@*;
             }
         }

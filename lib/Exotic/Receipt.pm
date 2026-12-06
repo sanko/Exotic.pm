@@ -32,6 +32,7 @@ class Exotic::Receipt {
     field $cflags      : param = [];
     field $defines     : param = [];
     field $ldflags     : param = [];
+    field $frameworks  : param = [];
     field $libs        : param = [];
     field $shared_libs : param = [];
     field $static_libs : param = [];
@@ -89,6 +90,7 @@ class Exotic::Receipt {
         $cflags            = copy_list( $cflags,       'cflags' );
         $defines           = copy_list( $defines,      'defines' );
         $ldflags           = copy_list( $ldflags,      'ldflags' );
+        $frameworks        = copy_list( $frameworks,   'frameworks' );
         $libs              = copy_list( $libs,         'libs' );
         $shared_libs       = copy_list( $shared_libs,  'shared_libs' );
         $static_libs       = copy_list( $static_libs,  'static_libs' );
@@ -118,6 +120,7 @@ class Exotic::Receipt {
     method cflags ()       { $cflags->@* }
     method defines ()      { $defines->@* }
     method ldflags ()      { $ldflags->@* }
+    method frameworks ()   { $frameworks->@* }
     method libs ()         { $libs->@* }
     method shared_libs ()  { $shared_libs->@* }
     method static_libs ()  { $static_libs->@* }
@@ -168,28 +171,53 @@ class Exotic::Receipt {
     method cflags_string (%opts) {
         join ' ', map { quote_flag($_) } $self->cflags_list(%opts);
     }
+    my sub static_archive_stem ($path) {
+        my $base = $path;
+        $base =~ s{\A.*[\\/]}{};
+        $base =~ s/\.(?:a|lib)\z/i/;
+        $base =~ s/\Alib//;
+        return lc($base);
+    }
 
     method ldflags_list (%opts) {
         my $msvc   = $opts{msvc}   // false;
         my $static = $opts{static} // false;
-        my $os     = $opts{os}     // $^O;
-        my $rpath  = $opts{rpath}  // ( $source eq 'sandbox' && !$msvc && !$static && !is_windows($os) );
+        my $raw_os = $opts{os}     // ( defined($abi_key) && $abi_key =~ /\A([^-]+)/ ? $1 : $^O );
+        my $os     = lc($raw_os);
+        my $rpath  = $opts{rpath} // ( $source eq 'sandbox' && !$msvc && !$static && !is_windows($os) );
         my @flags;
         for my $dir ( $lib_dirs->@* ) {
             push @flags, ( $msvc ? "/LIBPATH:$dir" : "-L$dir" );
             push @flags, "-Wl,-rpath,$dir" if $rpath;
         }
         push @flags, $ldflags->@*;
+        if ( !$msvc && ( $os eq 'darwin' || $os eq 'macos' || $os eq 'ios' || $os eq 'iphoneos' ) ) {
+            for my $fw ( $frameworks->@* ) {
+                if ( $fw =~ /\A-/ ) {
+                    push @flags, $fw;
+                }
+                else {
+                    push @flags, '-framework', $fw;
+                }
+            }
+        }
         return @flags;
     }
 
     method libs_list (%opts) {
         my $msvc   = $opts{msvc}   // false;
         my $static = $opts{static} // false;
-        return $static_libs->@* if $static && $static_libs->@*;
         my @out;
+        my %covered;
+        if ( $static && $static_libs->@* ) {
+            push @out, $static_libs->@*;
+            %covered = map { static_archive_stem($_) => true } $static_libs->@*;
+        }
         for my $lib ( $libs->@* ) {
-            ( my $short = $lib ) =~ s/\A-l//;
+            ( my $short = $lib )   =~ s/\A-l//;
+            ( my $stem  = $short ) =~ s/\.(?:a|lib)\z//i;
+            $stem =~ s/\Alib//;
+            next if $covered{ lc($stem) };
             if ($msvc) {
                 push @out, ( $short =~ /\.lib\z/i ? $short : "$short.lib" );
             }
@@ -266,6 +294,7 @@ class Exotic::Receipt {
             cflags            => [ dedup_first( map { $_->cflags } @chain ) ],
             defines           => [ dedup_first( map { $_->defines } @chain ) ],
             ldflags           => [ dedup_first( map { $_->ldflags } @chain ) ],
+            frameworks        => [ dedup_first( map { $_->frameworks } @chain ) ],
             libs              => [ dedup_last( map { $_->libs } @chain ) ],
             shared_libs       => [ dedup_first( map { $_->shared_libs } @chain ) ],
             static_libs       => [ dedup_last( map { $_->static_libs } @chain ) ],
@@ -298,6 +327,7 @@ class Exotic::Receipt {
             cflags            => [ $cflags->@* ],
             defines           => [ $defines->@* ],
             ldflags           => [ $ldflags->@* ],
+            frameworks        => [ $frameworks->@* ],
             libs              => [ $libs->@* ],
             shared_libs       => [ $shared_libs->@* ],
             static_libs       => [ $static_libs->@* ],
@@ -358,13 +388,14 @@ class Exotic::Receipt {
                 push @queue, $req unless $active{$req};
             }
         }
-        my ( @proj_libs, @proj_def, @proj_inc, @proj_lib_dirs );
+        my ( @proj_libs, @proj_def, @proj_inc, @proj_lib_dirs, @proj_fw );
         for my $cn (@ordered_active) {
             my $cinfo = $components->{$cn};
             push @proj_libs,     ( $cinfo->{links}        // [] )->@*;
             push @proj_def,      ( $cinfo->{defines}      // [] )->@*;
             push @proj_inc,      ( $cinfo->{include_dirs} // [] )->@*;
             push @proj_lib_dirs, ( $cinfo->{lib_dirs}     // [] )->@*;
+            push @proj_fw,       ( $cinfo->{frameworks}   // [] )->@*;
         }
 
         # Deduplicate while preserving link order
@@ -372,6 +403,8 @@ class Exotic::Receipt {
         my @uniq_libs = grep { defined && $_ ne '' && !$seen_l{$_}++ } @proj_libs;
         my %seen_d;
         my @uniq_def = grep { defined && $_ ne '' && !$seen_d{$_}++ } ( @proj_def, $defines->@* );
+        my %seen_f;
+        my @uniq_fw = grep { defined && $_ ne '' && !$seen_f{$_}++ } ( @proj_fw, $frameworks->@* );
         return __CLASS__->new(
             schema_version    => $schema_version,
             name              => $name,
@@ -382,6 +415,7 @@ class Exotic::Receipt {
             abi_key           => $abi_key,
             digest            => $digest,
             recipe_hash       => $recipe_hash,
+            commit            => $commit,
             prefix            => $prefix,
             bin_dirs          => [ $bin_dirs->@* ],
             include_dirs      => [ @proj_inc      ? @proj_inc      : $include_dirs->@* ],
@@ -391,6 +425,7 @@ class Exotic::Receipt {
             cflags            => [ $cflags->@* ],
             defines           => \@uniq_def,
             ldflags           => [ $ldflags->@* ],
+            frameworks        => \@uniq_fw,
             libs              => [ @uniq_libs ? @uniq_libs : $libs->@* ],
             shared_libs       => [ $shared_libs->@* ],
             static_libs       => [ $static_libs->@* ],

@@ -90,7 +90,7 @@ subtest 'Compiler, linker, XS & FFI projections' => sub {
     is [ $r->cflags_list( msvc => true ) ], [ '/I/opt/my lib/include', '/DSDL_MAIN_HANDLED', '-D_REENTRANT', '-pthread' ], 'MSVC cflags_list';
     is [ $r->link_flags_list( os => 'linux' ) ], [ '-L/opt/my lib/lib', '-Wl,-rpath,/opt/my lib/lib', '-pthread', '-lSDL3', '-lm' ],
         'sandboxed Linux build includes rpath and normalizes -l';
-    is [ $r->link_flags_list( os => 'linux', static => true ) ], [ '-L/opt/my lib/lib', '-pthread', '/opt/my lib/lib/libSDL3.a' ],
+    is [ $r->link_flags_list( os => 'linux', static => true ) ], [ '-L/opt/my lib/lib', '-pthread', '/opt/my lib/lib/libSDL3.a', '-lSDL3', '-lm' ],
         'static mode omits rpath and uses static_libs';
     is [ $r->link_flags_list( msvc => true ) ], [ '/LIBPATH:/opt/my lib/lib', '-pthread', 'SDL3.lib', 'm.lib' ], 'MSVC linker flags & .lib suffix';
     my %xs = $r->xs_args( os => 'linux' );

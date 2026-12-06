@@ -33,6 +33,11 @@ provides:
     file: lib/Exotic/Fetch.pm
   Exotic::Lockfile:
     file: lib/Exotic/Lockfile.pm
+  Exotic::Patch:
+    file: lib/Exotic/Patch.pm
+  Exotic::Platform:
+    file: lib/Exotic/Platform.pm
+    version: v0.0.1
   Exotic::Probe:
     file: lib/Exotic/Probe.pm
   Exotic::Provider:
@@ -45,6 +50,8 @@ provides:
     file: lib/Exotic/Provider/Apt.pm
   Exotic::Provider::Brew:
     file: lib/Exotic/Provider/Brew.pm
+  Exotic::Provider::Cargo:
+    file: lib/Exotic/Provider/Cargo.pm
   Exotic::Provider::CmakeFind:
     file: lib/Exotic/Provider/CmakeFind.pm
   Exotic::Provider::Conan:
@@ -55,12 +62,26 @@ provides:
     file: lib/Exotic/Provider/Dnf.pm
   Exotic::Provider::Github:
     file: lib/Exotic/Provider/Github.pm
+  Exotic::Provider::Go:
+    file: lib/Exotic/Provider/Go.pm
+  Exotic::Provider::Nix:
+    file: lib/Exotic/Provider/Nix.pm
+  Exotic::Provider::Npm:
+    file: lib/Exotic/Provider/Npm.pm
+  Exotic::Provider::Nuget:
+    file: lib/Exotic/Provider/Nuget.pm
   Exotic::Provider::Pacman:
     file: lib/Exotic/Provider/Pacman.pm
+  Exotic::Provider::Pkg:
+    file: lib/Exotic/Provider/Pkg.pm
   Exotic::Provider::Scoop:
     file: lib/Exotic/Provider/Scoop.pm
+  Exotic::Provider::Uv:
+    file: lib/Exotic/Provider/Uv.pm
   Exotic::Provider::Vcpkg:
     file: lib/Exotic/Provider/Vcpkg.pm
+  Exotic::Provider::Winget:
+    file: lib/Exotic/Provider/Winget.pm
   Exotic::Provider::Xrepo:
     file: lib/Exotic/Provider/Xrepo.pm
   Exotic::Provider::Zypper:
@@ -81,6 +102,21 @@ provides:
     file: lib/Exotic/Spec.pm
   Exotic::Store:
     file: lib/Exotic/Store.pm
+  Exotic::Tool::Cmake:
+    file: lib/Exotic/Tool/Cmake.pm
+    version: v0.0.1
+  Exotic::Tool::Make:
+    file: lib/Exotic/Tool/Make.pm
+    version: v0.0.1
+  Exotic::Toolchain:
+    file: lib/Exotic/Toolchain/xmake.pm
+    version: v0.0.1
+  Exotic::Toolchain::gcc:
+    file: lib/Exotic/Toolchain/xmake.pm
+    version: v0.0.1
+  Exotic::Toolchain::perl:
+    file: lib/Exotic/Toolchain/xmake.pm
+    version: v0.0.1
   Exotic::Version:
     file: lib/Exotic/Version.pm
   Exotic::Version::Constraint:
