@@ -234,7 +234,13 @@ class Exotic::Resolver {
         if ( my $cached = store_matches_spec( $store, $spec, $abi ) ) {
             return $cached;
         }
-        if ( my $direct = $self->probe_for( $abi, %opts )->probe($spec) ) {
+        my $kind = $opts{kind};
+        if ( !defined $kind ) {
+            if ( my $recipe = $repo->load( $spec->name ) ) {
+                $kind = $recipe->kind;
+            }
+        }
+        if ( my $direct = $self->probe_for( $abi, %opts )->probe( $spec, ( defined($kind) ? ( kind => $kind ) : () ) ) ) {
             return $direct;
         }
         if ( !$spec->has_provider ) {
@@ -245,13 +251,13 @@ class Exotic::Resolver {
                     @exts = $recipe->resolve_extsources( $abi, $host_abi, $spec->options );
                 }
                 catch ($e) { @exts = () };
-                my %readonly = map { $_ => true } qw(pkgconfig cmake alien system);
+                my %readonly = map { $_ => true } qw[pkgconfig cmake alien system];
                 for my $ext (@exts) {
                     my $ep = $ext->provider // '';
                     next unless $readonly{$ep};
                     my $q = ( $spec->has_version && !$ext->has_version ) ? $ext->with_overrides( version => $spec->version ) : $ext;
                     if ( $ep eq 'pkgconfig' || $ep eq 'system' ) {
-                        my $hit = $self->probe_for( $abi, %opts )->probe($q);
+                        my $hit = $self->probe_for( $abi, %opts )->probe( $q, ( defined($kind) ? ( kind => $kind ) : () ) );
                         return $hit if defined $hit;
                     }
                     else {
@@ -426,7 +432,11 @@ class Exotic::Resolver {
                 }
                 return \%out;
             }
-            if ( my $sys = $self->probe_for( $abi, %opts )->probe($spec) ) {
+            my $rec_kind;
+            if ( my $rec = $repo->load( $spec->name ) ) {
+                $rec_kind = $rec->kind;
+            }
+            if ( my $sys = $self->probe_for( $abi, %opts )->probe( $spec, ( defined($rec_kind) ? ( kind => $rec_kind ) : () ) ) ) {
                 my %out = (
                     name      => $sys->name,
                     version   => $sys->version,
@@ -561,7 +571,11 @@ class Exotic::Resolver {
                 }
                 return $combined;
             }
-            if ( my $sys = $self->probe_for( $abi, %opts )->probe($spec) ) {
+            my $rec_kind;
+            if ( my $rec = $repo->load( $spec->name ) ) {
+                $rec_kind = $rec->kind;
+            }
+            if ( my $sys = $self->probe_for( $abi, %opts )->probe( $spec, ( defined($rec_kind) ? ( kind => $rec_kind ) : () ) ) ) {
                 return $sys;
             }
         }

@@ -148,6 +148,14 @@ class Exotic::Recipe::Context {
     method add_cxxflags   (@flags) { push $added_cxxflags->@*,   @flags; $self }
     method add_ldflags    (@flags) { push $added_ldflags->@*,    @flags; $self }
 
+    method add_links (@links) {
+
+        # Maps xmake's package:add("links", ...) into recipe receipt link flags
+        push $recipe->{links}->@*, @links if ref($recipe) eq 'HASH' || $recipe->can('add_links');    # or push to a local array
+
+        #push $added_deps->@*, map { +{ spec => Exotic::Spec->parse($_), private => false } } @links; # or record link names                $self;
+    }
+
     method set_policy ( $name, $val = true ) {
         $policies->{$name} = $val;
         return $self;
@@ -886,8 +894,12 @@ class Exotic::Recipe {
             $source = eval_version_bucket( $versions->{$ver}, $ctx );
             die "Version '$ver' of '" . ( $name // '' ) . "' is not supported on target $abi->{os}-$abi->{arch}\n" unless defined $source;
         }
-        my $effective_driver = $source->{driver} // $driver;
-        die "Invalid build driver '$effective_driver'\n" unless $VALID_DRIVERS{$effective_driver};
+        my $effective_driver = $source->{driver} // ( $driver ne 'custom' ? $driver : undef );
+        if ( !defined $effective_driver || $effective_driver eq 'custom' ) {
+
+            # XXX - Auto-infer driver from source files when extracted
+            # (handled during build setup)
+        }
         my $full_ctx = Exotic::Recipe::Context->new(
             recipe        => $self,
             abi           => $abi,

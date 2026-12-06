@@ -102,15 +102,22 @@ Exotic separates **what an artifact is** (*kind*) from **where it comes from** (
 All CLI arguments, recipe prerequisites, lockfiles, and Perl API calls compile into a single `Exotic::Spec` structure.
 
 ### Canonical Syntax
+
 ```text
-spec         := [ provider "::" ] name [ "@" version_expr ] [ "[" option_list "]" ]
-provider     := [A-Za-z_][A-Za-z0-9_-]*
-name         := [A-Za-z0-9_@][A-Za-z0-9._+:/-]*   # no whitespace, "[", "]", or ","
-option_list  := option ( "," option )*
-option       := "+" ident | "-" ident | ident "=" ( bare_val | quoted_val )
+Spec         ::= [ Provider "::" ] PackageName [ "/" ComponentList ] [ "@" VersionExpr ] [ "[" OptionList "]" ]
+Provider     ::= [A-Za-z_][A-Za-z0-9_-]*
+PackageName  ::= [A-Za-z0-9_@][A-Za-z0-9._+:/-]*
+ComponentList::= ComponentName ( ( "," | "+" ) ComponentName )*
+ComponentName::= [A-Za-z0-9._+-]+
+VersionExpr  ::= VersionTerm ( ( "," | "||" ) VersionTerm )*
+VersionTerm  ::= [ Comparator ] VersionStr | "#" GitRef | "*" | "latest"
+Comparator   ::= "=" | "!=" | ">=" | "<=" | ">" | "<" | "^" | "~"
+OptionList   ::= OptionItem ( "," OptionItem )*
+OptionItem   ::= "+" OptionKey | "-" OptionKey | OptionKey "=" ( BareValue | QuotedValue )
 ```
 
 #### Quick Examples
+
 * `7zip`
 * `dist::zlib`
 * `github::BurntSushi/ripgrep@^14.0`

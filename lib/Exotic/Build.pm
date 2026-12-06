@@ -1006,6 +1006,14 @@ INI
                     $bctx->set_meta( commit => $commit_sha ) if defined $commit_sha;
                     run_hook_step( $recipe, 'prepare', $bctx );
                     my $drv = $resolution->driver;
+                    if ( ( !defined $drv || $drv eq 'custom' ) && -d $src_dir ) {
+                        if    ( -f File::Spec->catfile( $src_dir, 'CMakeLists.txt' ) )                { $drv = 'cmake'; }
+                        elsif ( -f File::Spec->catfile( $src_dir, 'meson.build' ) )                   { $drv = 'meson'; }
+                        elsif ( -f File::Spec->catfile( $src_dir, 'Cargo.toml' ) )                    { $drv = 'cargo'; }
+                        elsif ( -f File::Spec->catfile( $src_dir, 'build.zig' ) )                     { $drv = 'zig'; }
+                        elsif ( -f File::Spec->catfile( $src_dir, 'configure' ) && $^O ne 'MSWin32' ) { $drv = 'autotools'; }
+                        else                                                                          { $drv = 'custom'; }
+                    }
                     if ( $drv eq 'archive' || $drv eq 'binary' ) {
                         run_hook_step( $recipe, 'configure', $bctx );
                         run_hook_step( $recipe, 'build',     $bctx );
