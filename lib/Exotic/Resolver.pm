@@ -217,7 +217,12 @@ class Exotic::Resolver {
     method get_provider ($id) {
         my $key = lc($id);
         return $providers->{$key} if exists $providers->{$key};
+        # Handle aliases: if a provider is already registered under a different key
+        # that uses the same class, return that instance instead of creating a new one.
         my $cls = $PROVIDER_CLASSES{$key} // die "Unknown provider '$id'\n";
+        for my $registered_key (keys $providers->%*) {
+            return $providers->{$registered_key} if ref($providers->{$registered_key}) eq $cls;
+        }
         load_module($cls);
         return $providers->{$key} = $cls->new;
     }

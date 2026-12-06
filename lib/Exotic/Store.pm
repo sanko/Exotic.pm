@@ -475,6 +475,14 @@ class Exotic::Store {
         if ( -d $slot ) {
             remove_tree($slot);
             prune_empty_parents( $slot, $root );
+            # Workaround for Windows file system caching:
+            # After remove_tree, -d may still return true due to caching.
+            if ($^O eq 'MSWin32') {
+                for (1..200) {
+                    last unless -d $slot;
+                    select(undef, undef, undef, 0.05);
+                }
+            }
             $removed = true;
         }
 

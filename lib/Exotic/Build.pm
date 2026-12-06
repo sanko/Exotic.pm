@@ -466,6 +466,35 @@ class Exotic::Build {
     my sub build_env_map ( $base_env, $tool_receipts, $dep_receipts, $host_os, $stage_dir, $final_prefix, $src_dir ) {
         my %env = $base_env->%*;
         my $sep = $host_os eq 'windows' ? ';' : $Config{path_sep};
+        # On Windows, provide an 'rm' shim so Makefiles that call 'rm -f' work.
+        # Many Unix-originated build systems (e.g. OpenSSL's Configure-generated
+        # Makefiles) invoke `rm` which does not exist on native Windows.
+        if ( $host_os eq 'windows' ) {
+            state $rm_shim_dir;
+            unless ( defined $rm_shim_dir && -d $rm_shim_dir ) {
+                require File::Temp;
+                $rm_shim_dir = File::Temp::tempdir( CLEANUP => 0 );
+                my $rm_bat = File::Spec->catfile( $rm_shim_dir, 'rm.bat' );
+                open my $fh, '>', $rm_bat or die "Cannot create Windows rm shim: $!\n";
+                print $fh <<'BAT';
+@echo off
+setlocal enabledelayedexpansion
+:loop
+if "%~1"=="" goto done
+if "%~1"=="-f" (shift & goto loop)
+if "%~1"=="-rf" (shift & goto loop)
+if "%~1"=="-fr" (shift & goto loop)
+if "%~1"=="-r"  (shift & goto loop)
+del /F /Q "%~1" 2>nul
+shift
+goto loop
+:done
+BAT
+                close $fh;
+            }
+            my @cur = defined( $env{PATH} ) && $env{PATH} ne '' ? split( /;/, $env{PATH} ) : ();
+            $env{PATH} = join( ';', $rm_shim_dir, @cur );
+        }
         if ( $tool_receipts->@* ) {
             my ( $t0, @trest ) = $tool_receipts->@*;
             my $t_merged = @trest ? $t0->combine(@trest) : $t0;
