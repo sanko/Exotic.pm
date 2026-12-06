@@ -109,13 +109,12 @@ class Exotic::Build {
     use File::Basename  qw[basename dirname];
     use File::Copy      qw[copy];
     use File::Path      qw[make_path remove_tree];
-    use Digest::SHA qw[sha256_hex];
+    use Digest::SHA     qw[sha256_hex];
     use File::Spec      ();
     use Exotic::Fetch   ();
     use Exotic::Receipt ();
     use Exotic::Store   ();
-    use Exotic::Patch ();
-
+    use Exotic::Patch   ();
     #
     field $store : param : reader = undef;
     field $fetch : param : reader = undef;
@@ -389,9 +388,8 @@ class Exotic::Build {
             ldflags           => $meta->{ldflags}           // [],
             libs              => $libs,
             shared_libs       => $meta->{shared_libs} // \@shared_libs,
-                        static_libs       => $meta->{static_libs} // \@static_libs,
-                        ( defined($meta->{commit}) ? ( commit => $meta->{commit} ) : () ),
-                        ( $meta->{env}             ? ( env    => $meta->{env} )    : () ),
+            static_libs       => $meta->{static_libs} // \@static_libs,
+            ( defined( $meta->{commit} ) ? ( commit => $meta->{commit} ) : () ), ( $meta->{env} ? ( env => $meta->{env} ) : () )
         };
     }
 
@@ -655,20 +653,17 @@ INI
 
     method build ( $resolution, %opts ) {
         die "build() expects an Exotic::Recipe::Resolution\n" unless $resolution isa Exotic::Recipe::Resolution;
-        my $recipe        = $resolution->recipe;
-        my $dep_receipts  = $opts{dep_receipts}  // [];
-        my $tool_receipts = $opts{tool_receipts} // [];
-        my $skip_test     = $opts{skip_test}     // false;
-        my $force         = $opts{force}         // false;
-        my $base_env      = $opts{base_env}      // \%ENV;
-
+        my $recipe          = $resolution->recipe;
+        my $dep_receipts    = $opts{dep_receipts}  // [];
+        my $tool_receipts   = $opts{tool_receipts} // [];
+        my $skip_test       = $opts{skip_test}     // false;
+        my $force           = $opts{force}         // false;
+        my $base_env        = $opts{base_env}      // \%ENV;
         my $effective_rhash = $recipe->recipe_hash // '';
-             if (my @plist = $resolution->patches) {
-                 $effective_rhash = sha256_hex(
-                     join(':', $effective_rhash, map { $_->{sha256} // '' } @plist)
-                 );
-             }
 
+        if ( my @plist = $resolution->patches ) {
+            $effective_rhash = sha256_hex( join( ':', $effective_rhash, map { $_->{sha256} // '' } @plist ) );
+        }
         return $store->install(
             name         => $recipe->name,
             version      => $resolution->version,
@@ -707,29 +702,24 @@ INI
                             depth      => $source->{depth}      // 1
                         );
                     }
-#
-
-                    if (my @plist = $resolution->patches) {
-                                         my $patch_dir = defined $source->{subdir}
-                                             ? File::Spec->catdir($src_dir, $source->{subdir})
-                                             : $src_dir;
-
-                                         for my $p (@plist) {
-                                             my $strip = $p->{strip} // 1;
-                                             if (defined $p->{content}) {
-                                                 Exotic::Patch->apply_text($p->{content}, $patch_dir, strip => $strip);
-                                             }
-                                             elsif (defined $p->{path}) {
-                                                 Exotic::Patch->apply_file($p->{path}, $patch_dir, strip => $strip);
-                                             }
-                                             elsif (defined $p->{url}) {
-                                                 my $pf = $fetch->fetch($p->{url}, sha256 => $p->{sha256});
-                                                 Exotic::Patch->apply_file($pf, $patch_dir, strip => $strip);
-                                             }
-                                         }
-                                     }
-
-#
+                    #
+                    if ( my @plist = $resolution->patches ) {
+                        my $patch_dir = defined $source->{subdir} ? File::Spec->catdir( $src_dir, $source->{subdir} ) : $src_dir;
+                        for my $p (@plist) {
+                            my $strip = $p->{strip} // 1;
+                            if ( defined $p->{content} ) {
+                                Exotic::Patch->apply_text( $p->{content}, $patch_dir, strip => $strip );
+                            }
+                            elsif ( defined $p->{path} ) {
+                                Exotic::Patch->apply_file( $p->{path}, $patch_dir, strip => $strip );
+                            }
+                            elsif ( defined $p->{url} ) {
+                                my $pf = $fetch->fetch( $p->{url}, sha256 => $p->{sha256} );
+                                Exotic::Patch->apply_file( $pf, $patch_dir, strip => $strip );
+                            }
+                        }
+                    }
+                    #
                     my $env_map
                         = build_env_map( $base_env, $tool_receipts, $dep_receipts, $resolution->host_abi->{os}, $stage_dir, $final_prefix, $src_dir );
                     my $bctx = Exotic::Build::Context->new(
@@ -806,14 +796,14 @@ INI
                     }
                     run_hook_step( $recipe, 'test', $bctx ) unless $skip_test;
                     my $scanned = scan_staged_artifacts(
-                                            $stage_dir, $final_prefix,
-                                            $resolution->abi->{os},
-                                            $resolution->abi->{linkage},
-                                            $recipe->kind, $bctx->meta
-                                        );
-                                        $scanned->{components} //= $recipe->component_schema;
-                                        remove_tree($work_tmp) if -d $work_tmp;
-                                        return $scanned;
+                        $stage_dir, $final_prefix,
+                        $resolution->abi->{os},
+                        $resolution->abi->{linkage},
+                        $recipe->kind, $bctx->meta
+                    );
+                    $scanned->{components} //= $recipe->component_schema;
+                    remove_tree($work_tmp) if -d $work_tmp;
+                    return $scanned;
                 }
                 catch ($err) {
                     remove_tree($work_tmp) if -d $work_tmp;

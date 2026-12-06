@@ -108,49 +108,42 @@ subtest 'Resolver integration for cmake:: and alien::' => sub {
     ok scalar( grep { $_->{id} eq 'cmake' } Exotic->providers ),    'Exotic->providers lists cmake';
     ok scalar( grep { $_->{id} eq 'alien' } Exotic->providers ),    'Exotic->providers lists alien';
 };
-
 subtest 'Alien::search via local @INC and MetaCPAN FastAPI mock' => sub {
     require JSON::PP;
     my $mock_http = bless {}, 'MockMetaCPANHTTP';
     {
+
         package MockMetaCPANHTTP;
-        sub get ($s, $url, $o) {
+
+        sub get ( $s, $url, $o ) {
             return {
                 success => 1,
                 status  => 200,
-                content => JSON::PP::encode_json({
-                    hits => {
-                        hits => [
-                            { _source => { distribution => 'Alien-zlib',  version => '0.01', abstract => 'Find or build zlib' } },
-                            { _source => { distribution => 'Alien-PCRE2', version => '0.19', abstract => 'Find or build PCRE2' } },
-                            { _source => { distribution => 'Alien-SDL2',  version => '1.07', abstract => 'Find or build SDL2' } },
-                        ],
-                    },
-                }),
+                content => JSON::PP::encode_json(
+                    {   hits => {
+                            hits => [
+                                { _source => { distribution => 'Alien-zlib',  version => '0.01', abstract => 'Find or build zlib' } },
+                                { _source => { distribution => 'Alien-PCRE2', version => '0.19', abstract => 'Find or build PCRE2' } },
+                                { _source => { distribution => 'Alien-SDL2',  version => '1.07', abstract => 'Find or build SDL2' } }
+                            ]
+                        }
+                    }
+                )
             };
         }
     }
-
-    my $alien = Exotic::Provider::Alien->new(
-        http_client => $mock_http,
-        include_inc => false,
-    );
-
+    my $alien     = Exotic::Provider::Alien->new( http_client => $mock_http, include_inc => false );
     my @pcre_hits = $alien->search('pcr*');
-    is [map { $_->{name} } @pcre_hits], ['PCRE2'], 'glob search pcr* matched Alien-PCRE2';
-    is $pcre_hits[0]{version}, '0.19',             'extracted MetaCPAN version';
-    is $pcre_hits[0]{repo},    'metacpan',         'tagged metacpan';
-
+    is [ map { $_->{name} } @pcre_hits ], ['PCRE2'],  'glob search pcr* matched Alien-PCRE2';
+    is $pcre_hits[0]{version},            '0.19',     'extracted MetaCPAN version';
+    is $pcre_hits[0]{repo},               'metacpan', 'tagged metacpan';
     my @zlib_hits = $alien->search('zlib');
-    is [map { $_->{name} } @zlib_hits], ['zlib'],  'substring search matched Alien-zlib';
+    is [ map { $_->{name} } @zlib_hits ], ['zlib'], 'substring search matched Alien-zlib';
 
     # CLI integration: `exotic search alien::pcr*`
-    my $res = Exotic::Resolver->new(
-        store     => tempdir(CLEANUP => 1),
-        providers => { alien => $alien },
-    );
+    my $res = Exotic::Resolver->new( store => tempdir( CLEANUP => 1 ), providers => { alien => $alien } );
     Exotic->set_resolver($res);
-    my @groups = $res->search(['alien::pcr*']);
+    my @groups = $res->search( ['alien::pcr*'] );
     is $groups[0]{results}[0]{name}, 'PCRE2', 'resolver search alien::pcr* routed to Alien::search';
     Exotic->reset_resolver;
 };

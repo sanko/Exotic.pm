@@ -14,9 +14,8 @@ Exotic::Provider::Npm - Sandboxed Node/Bun CLI tool provider (npm::, bun::)
 
 =head1 DESCRIPTION
 
-B<Exotic::Provider::Npm> installs Node.js / Bun CLI tools into isolated
-prefixes inside L<Exotic::Store> (exposing F<node_modules/.bin> via
-C<bin_dirs>) without polluting global npm/bun packages.
+B<Exotic::Provider::Npm> installs Node.js / Bun CLI tools into isolated prefixes inside L<Exotic::Store> (exposing
+F<node_modules/.bin> via C<bin_dirs>) without polluting global npm/bun packages.
 
 =head1 METHODS
 

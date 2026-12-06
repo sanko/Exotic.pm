@@ -48,9 +48,8 @@ missing.
 
     my @hits = $alien->search('pcr*');
 
-Scans installed F<Alien/*.pm> modules in C<@INC> and (unless offline) queries
-MetaCPAN's FastAPI v1 (C<release/_search>) for C<Alien-*> distributions
-matching C<$query> by name (substring or glob) or abstract.
+Scans installed F<Alien/*.pm> modules in C<@INC> and (unless offline) queries MetaCPAN's FastAPI v1
+(C<release/_search>) for C<Alien-*> distributions matching C<$query> by name (substring or glob) or abstract.
 
 =head1 SEE ALSO
 

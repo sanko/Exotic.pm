@@ -14,10 +14,9 @@ Exotic::Provider::Uv - Sandboxed Python uv/pip CLI tool provider (uv::, pip::)
 
 =head1 DESCRIPTION
 
-B<Exotic::Provider::Uv> queries PyPI release metadata and installs Python CLI
-tools (such as C<meson>, C<conan>, or C<cmake>) into isolated per-package
-virtual environments inside L<Exotic::Store>. Uses C<uv> when present and
-falls back automatically to C<python -m venv> + C<pip>.
+B<Exotic::Provider::Uv> queries PyPI release metadata and installs Python CLI tools (such as C<meson>, C<conan>, or
+C<cmake>) into isolated per-package virtual environments inside L<Exotic::Store>. Uses C<uv> when present and falls
+back automatically to C<python -m venv> + C<pip>.
 
 =head1 METHODS
 

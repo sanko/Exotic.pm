@@ -14,17 +14,14 @@ Exotic::Provider::Cargo - Sandboxed Rust Cargo CLI tool provider (cargo::)
 
 =head1 DESCRIPTION
 
-B<Exotic::Provider::Cargo> installs Rust CLI binaries straight into
-L<Exotic::Store> via C<cargo install --root E<lt>stage_dirE<gt>> without
-touching global C<~/.cargo/bin>. Supports cross-target triples via
-C<--target>.
+B<Exotic::Provider::Cargo> installs Rust CLI binaries straight into L<Exotic::Store> via C<cargo install --root
+E<lt>stage_dirE<gt>> without touching global C<~/.cargo/bin>. Supports cross-target triples via C<--target>.
 
 =head1 METHODS
 
 =head2 id / supports_cross / available / info / install
 
-Implements the L<Exotic::Provider> interface using C<cargo search> and
-C<cargo install>.
+Implements the L<Exotic::Provider> interface using C<cargo search> and C<cargo install>.
 
 =head1 SEE ALSO
 

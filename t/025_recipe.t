@@ -1,30 +1,27 @@
 use v5.40;
 use Test2::V0 -no_srand => true;
 use experimental 'builtin';
-use builtin    qw[is_bool];
-use File::Spec ();
-use File::Temp qw[tempdir];
+use builtin      qw[is_bool];
+use File::Spec   ();
+use File::Temp   qw[tempdir];
 use Archive::Tar ();
 use File::Path   qw[make_path];
-
 #
 use blib;
-use Exotic::Build    ();
-use Exotic::Fetch    ();
-use Exotic::Patch    ();
-use Exotic::Probe    ();
-use Exotic::Recipe   ();
-use Exotic::Repo     ();
-use Exotic::Resolver ();
-use Exotic::Store    ();
+use Exotic::Build               ();
+use Exotic::Fetch               ();
+use Exotic::Patch               ();
+use Exotic::Probe               ();
+use Exotic::Recipe              ();
+use Exotic::Repo                ();
+use Exotic::Resolver            ();
+use Exotic::Store               ();
 use Exotic::Provider::CmakeFind ();
-
-my sub write_file ($path, $content) {
+my sub write_file ( $path, $content ) {
     open my $fh, '>:raw', $path or die $!;
     print {$fh} $content;
     close $fh;
 }
-
 my sub read_file ($path) {
     open my $fh, '<:raw', $path or die $!;
     local $/;
@@ -32,12 +29,10 @@ my sub read_file ($path) {
     close $fh;
     return $d;
 }
-
 my sub to_file_uri ($path) {
-    (my $p = $path) =~ s{\\}{/}g;
+    ( my $p = $path ) =~ s{\\}{/}g;
     return $p =~ m{\A/} ? "file://$p" : "file:///$p";
 }
-
 #
 my sub write_recipe ( $dir, $filename, $code ) {
     my $path = File::Spec->catfile( $dir, $filename );
@@ -182,13 +177,11 @@ PERL
     like dies { $recipe->resolve( spec => 'libsdl3[wayland=maybe]', target => 'linux-x86_64' ) }, qr/expects on\/off\/auto/,
         'rejects invalid tristate';
 };
-
 subtest 'Exotic::Patch: pure-Perl unified diff applier, fuzzy offset, create/delete & safety' => sub {
-    my $tmp = tempdir(CLEANUP => 1);
-    make_path(File::Spec->catdir($tmp, 'src'));
-    my $src_file = File::Spec->catfile($tmp, 'src', 'hello.c');
-
-    write_file($src_file, "/* header */\nint zero(void) { return 0; }\nint val(void) {\n    return 1;\n}\n");
+    my $tmp = tempdir( CLEANUP => 1 );
+    make_path( File::Spec->catdir( $tmp, 'src' ) );
+    my $src_file = File::Spec->catfile( $tmp, 'src', 'hello.c' );
+    write_file( $src_file, "/* header */\nint zero(void) { return 0; }\nint val(void) {\n    return 1;\n}\n" );
 
     # Multi-hunk patch (with line-number shift on hunk 1 and new file creation)
     my $diff = <<'DIFF';
@@ -206,47 +199,43 @@ subtest 'Exotic::Patch: pure-Perl unified diff applier, fuzzy offset, create/del
 @@ -0,0 +1 @@
 +#define ADDED 1
 DIFF
-
-    my @mod = Exotic::Patch->apply_text($diff, $tmp, strip => 1);
-    is [sort @mod], [sort File::Spec->catfile('src', 'hello.c'), File::Spec->catfile('src', 'added.h')],
+    my @mod = Exotic::Patch->apply_text( $diff, $tmp, strip => 1 );
+    is [ sort @mod ], [ sort File::Spec->catfile( 'src', 'hello.c' ), File::Spec->catfile( 'src', 'added.h' ) ],
         'modified and created expected files';
     like read_file($src_file), qr/return 42;/, 'patched hunk applied';
-    is read_file(File::Spec->catfile($tmp, 'src', 'added.h')), "#define ADDED 1\n", 'created new file';
+    is read_file( File::Spec->catfile( $tmp, 'src', 'added.h' ) ), "#define ADDED 1\n", 'created new file';
 
     # Path traversal guard
     my $evil_diff = "--- a/../../outside.txt\n+++ b/../../outside.txt\n@@ -1 +1 @@\n-a\n+b\n";
-    like dies { Exotic::Patch->apply_text($evil_diff, $tmp, strip => 1) },
-        qr/Unsafe traversal/, 'rejects .. traversal in patch';
+    like dies { Exotic::Patch->apply_text( $evil_diff, $tmp, strip => 1 ) }, qr/Unsafe traversal/, 'rejects .. traversal in patch';
 };
-
 subtest 'Recipe patches (inline, local relative, remote file://) & store cache invalidation' => sub {
-    my $tmp   = tempdir(CLEANUP => 1);
-    my $rdir  = File::Spec->catdir($tmp, 'recipes');
-    my $pdir  = File::Spec->catdir($rdir, 'patches');
-    my $store = Exotic::Store->new(root => File::Spec->catdir($tmp, 'store'));
-    my $fetch = Exotic::Fetch->new(download_dir => File::Spec->catdir($tmp, 'dl'), offline => true);
+    my $tmp   = tempdir( CLEANUP => 1 );
+    my $rdir  = File::Spec->catdir( $tmp,  'recipes' );
+    my $pdir  = File::Spec->catdir( $rdir, 'patches' );
+    my $store = Exotic::Store->new( root         => File::Spec->catdir( $tmp, 'store' ) );
+    my $fetch = Exotic::Fetch->new( download_dir => File::Spec->catdir( $tmp, 'dl' ), offline => true );
     make_path($pdir);
 
     # Source tarball
-    my $tar_path = File::Spec->catfile($tmp, 'patchedlib-1.0.0.tar.gz');
+    my $tar_path = File::Spec->catfile( $tmp, 'patchedlib-1.0.0.tar.gz' );
     my $tar      = Archive::Tar->new;
-    $tar->add_data('patchedlib-1.0.0/val.txt', "orig\n");
-    $tar->write($tar_path, Archive::Tar::COMPRESS_GZIP);
+    $tar->add_data( 'patchedlib-1.0.0/val.txt', "orig\n" );
+    $tar->write( $tar_path, Archive::Tar::COMPRESS_GZIP );
     my $tar_sha = $fetch->sha256_file($tar_path);
     my $tar_uri = to_file_uri($tar_path);
 
     # Local patch file
-    my $local_patch = File::Spec->catfile($pdir, '01-val.patch');
-    write_file($local_patch, "--- a/val.txt\n+++ b/val.txt\n\@\@ -1 +1 \@\@\n-orig\n+step1\n");
+    my $local_patch = File::Spec->catfile( $pdir, '01-val.patch' );
+    write_file( $local_patch, "--- a/val.txt\n+++ b/val.txt\n\@\@ -1 +1 \@\@\n-orig\n+step1\n" );
 
     # Remote patch file via file://
-    my $remote_patch = File::Spec->catfile($tmp, '02-remote.patch');
-    write_file($remote_patch, "--- a/val.txt\n+++ b/val.txt\n\@\@ -1 +1 \@\@\n-step1\n+step2\n");
+    my $remote_patch = File::Spec->catfile( $tmp, '02-remote.patch' );
+    write_file( $remote_patch, "--- a/val.txt\n+++ b/val.txt\n\@\@ -1 +1 \@\@\n-step1\n+step2\n" );
     my $rp_sha = $fetch->sha256_file($remote_patch);
     my $rp_uri = to_file_uri($remote_patch);
-
-    my $rfile = File::Spec->catfile($rdir, 'patchedlib.pl');
-    write_file($rfile, <<"PERL");
+    my $rfile  = File::Spec->catfile( $rdir, 'patchedlib.pl' );
+    write_file( $rfile, <<"PERL" );
 use v5.40;
 use File::Copy qw(copy);
 use File::Path qw(make_path);
@@ -273,44 +262,41 @@ on_install sub (\$ctx) {
     copy(File::Spec->catfile(\$ctx->src_dir, 'val.txt'), File::Spec->catfile(\$inc, 'val.txt')) or die \$!;
 };
 PERL
-
     my $recipe = Exotic::Recipe->load_file($rfile);
     my $res    = $recipe->resolve;
-    is scalar($res->patches), 3, 'all 3 patches resolved for 1.0.0';
-#
-    my $build = Exotic::Build->new(store => $store, fetch => $fetch);
+    is scalar( $res->patches ), 3, 'all 3 patches resolved for 1.0.0';
+    #
+    my $build = Exotic::Build->new( store => $store, fetch => $fetch );
     my $r1    = $build->build($res);
-    is read_file(File::Spec->catfile($r1->prefix, 'include', 'val.txt')), "step3\n",
+    is read_file( File::Spec->catfile( $r1->prefix, 'include', 'val.txt' ) ), "step3\n",
         'local, remote, and inline patches applied sequentially before on_install';
 
     # Editing local .patch file must bust store cache digest automatically
-    write_file($local_patch, "--- a/val.txt\n+++ b/val.txt\n\@\@ -1 +1 \@\@\n-orig\n+step1-edited\n");
-    write_file($rfile, read_file($rfile) =~ s/-step2\n\+step3/-step2\n+step3/r); # unchanged recipe, only patch edited
+    write_file( $local_patch, "--- a/val.txt\n+++ b/val.txt\n\@\@ -1 +1 \@\@\n-orig\n+step1-edited\n" );
+    write_file( $rfile,       read_file($rfile) =~ s/-step2\n\+step3/-step2\n+step3/r );                   # unchanged recipe, only patch edited
     my $res2 = Exotic::Recipe->load_file($rfile)->resolve;
-    my @p1 = $res->patches;
-        my @p2 = $res2->patches;
-        isnt $p2[0]{sha256}, $p1[0]{sha256}, 'local patch SHA-256 updated on edit';
+    my @p1   = $res->patches;
+    my @p2   = $res2->patches;
+    isnt $p2[0]{sha256}, $p1[0]{sha256}, 'local patch SHA-256 updated on edit';
 };
-
 subtest 'extsources: read-only locator fallback without implicit system mutation' => sub {
-    my $tmp   = tempdir(CLEANUP => 1);
-    my $rdir  = File::Spec->catdir($tmp, 'recipes');
-    my $pcdir = File::Spec->catdir($tmp, 'pc');
-    my $cmdir = File::Spec->catdir($tmp, 'cm', 'lib', 'cmake', 'CustomZ');
-    make_path($rdir, $pcdir, $cmdir);
+    my $tmp   = tempdir( CLEANUP => 1 );
+    my $rdir  = File::Spec->catdir( $tmp, 'recipes' );
+    my $pcdir = File::Spec->catdir( $tmp, 'pc' );
+    my $cmdir = File::Spec->catdir( $tmp, 'cm', 'lib', 'cmake', 'CustomZ' );
+    make_path( $rdir, $pcdir, $cmdir );
 
     # Host has pkg-config file named 'custom-zlib.pc' and CMake package 'CustomZ'
-    write_file(File::Spec->catfile($pcdir, 'custom-zlib.pc'), <<'PC');
+    write_file( File::Spec->catfile( $pcdir, 'custom-zlib.pc' ), <<'PC' );
 prefix=/usr
 Name: custom-zlib
 Version: 1.3.1
 Libs: -lz
 Cflags: -I/usr/include
 PC
-    write_file(File::Spec->catfile($cmdir, 'CustomZConfig.cmake'), "# CustomZ\n");
-    write_file(File::Spec->catfile($cmdir, 'CustomZConfigVersion.cmake'), qq{set(PACKAGE_VERSION "1.3.1")\n});
-
-    write_file(File::Spec->catfile($rdir, 'myzlib.pl'), <<'PERL');
+    write_file( File::Spec->catfile( $cmdir, 'CustomZConfig.cmake' ),        "# CustomZ\n" );
+    write_file( File::Spec->catfile( $cmdir, 'CustomZConfigVersion.cmake' ), qq{set(PACKAGE_VERSION "1.3.1")\n} );
+    write_file( File::Spec->catfile( $rdir,  'myzlib.pl' ),                  <<'PERL' );
 use v5.40;
 use Exotic::Recipe;
 
@@ -320,19 +306,14 @@ extsources 'apt::myzlib-dev', 'pkgconfig::custom-zlib', 'cmake::CustomZ';
 version '1.3.1' => {};
 on_install sub { die "should not build when read-only extsources satisfies" };
 PERL
-
-    my $repo = Exotic::Repo->new(
-        cache_dir         => File::Spec->catdir($tmp, 'cache'),
-        local_dirs        => [$rdir],
-        use_default_paths => false,
-        offline           => true,
-    );
+    my $repo
+        = Exotic::Repo->new( cache_dir => File::Spec->catdir( $tmp, 'cache' ), local_dirs => [$rdir], use_default_paths => false, offline => true );
     my $resolver = Exotic::Resolver->new(
-        store         => Exotic::Store->new(root => File::Spec->catdir($tmp, 'store')),
+        store         => Exotic::Store->new( root => File::Spec->catdir( $tmp, 'store' ) ),
         repo          => $repo,
-        probe_factory => sub ($abi, %o) {
-            Exotic::Probe->new(pkgconfig_dirs => [$pcdir], use_default_paths => false);
-        },
+        probe_factory => sub ( $abi, %o ) {
+            Exotic::Probe->new( pkgconfig_dirs => [$pcdir], use_default_paths => false );
+        }
     );
 
     # Resolves via pkgconfig::custom-zlib declared in extsources (skipping apt::)
@@ -342,21 +323,20 @@ PERL
 
     # If pkgconfig is absent, falls through to cmake::CustomZ in extsources
     my $resolver_cm = Exotic::Resolver->new(
-        store         => Exotic::Store->new(root => File::Spec->catdir($tmp, 'store2')),
+        store         => Exotic::Store->new( root => File::Spec->catdir( $tmp, 'store2' ) ),
         repo          => $repo,
-        probe_factory => sub ($abi, %o) { Exotic::Probe->new(use_default_paths => false) },
+        probe_factory => sub ( $abi, %o ) { Exotic::Probe->new( use_default_paths => false ) },
         providers     => {
             cmake => Exotic::Provider::CmakeFind->new(
-                prefix_dirs       => [File::Spec->catdir($tmp, 'cm')],
+                prefix_dirs       => [ File::Spec->catdir( $tmp, 'cm' ) ],
                 use_default_paths => false,
-                use_cmake_cli     => false,
-            ),
-        },
+                use_cmake_cli     => false
+            )
+        }
     );
     my $r_cm = $resolver_cm->resolve('myzlib@^1.3');
     is $r_cm->provider, 'cmake', 'resolved via extsources cmake::CustomZ';
     is $r_cm->version,  '1.3.1', 'matched CMake version';
 };
-
 #
 done_testing;

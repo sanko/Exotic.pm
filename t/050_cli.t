@@ -4,7 +4,7 @@ use File::Basename qw(dirname);
 use File::Path     qw(make_path);
 use File::Spec     ();
 use File::Temp     qw[tempdir];
-use JSON::PP qw[decode_json];
+use JSON::PP       qw[decode_json];
 #
 use blib;
 use Exotic           ();
@@ -15,7 +15,6 @@ use Exotic::Probe    ();
 use Exotic::Repo     ();
 use Exotic::Resolver ();
 use Exotic::Store    ();
-
 #
 my sub write_file ( $path, $content ) {
     open my $fh, '>:raw', $path or die $!;
@@ -157,7 +156,7 @@ subtest 'Exotic::CLI subcommands & flag formatting' => sub {
     is $rc4, 0, "list exited 0 ($e4)";
     like $o4, qr/libsdl3\s+3\.2\.0.*(?:\+wayland|wayland=1)/, 'list --verbose showed resolved flags';
     my ( $rc5, $o5 ) = run_cli( 'search', '7z' );
-    is $rc5,      0,      'search exited 0';
+    is $rc5, 0, 'search exited 0';
     like $o5, qr[7zip], 'search output';
     my ( $rc6, $o6, $e6 ) = run_cli('providers');
     is $rc6, 0, "providers exited 0 ($e6)";
@@ -190,22 +189,13 @@ subtest 'Real subprocess: perl -MExotic one-liner & bin/exotic' => sub {
         like $out2, qr/"name"\s*:\s*"7zip"/, 'bin/exotic emitted JSON';
     }
 };
-
-
-
-
-
-
-
-
 subtest 'xrepo flags mapping: -p, -a, -m, -k, -f in CLI' => sub {
     require JSON::PP;
-    my $tmp   = tempdir(CLEANUP => 1);
-    my $rdir  = File::Spec->catdir($tmp, 'recipes');
-    my $store = Exotic::Store->new(root => File::Spec->catdir($tmp, 'store'));
+    my $tmp   = tempdir( CLEANUP => 1 );
+    my $rdir  = File::Spec->catdir( $tmp, 'recipes' );
+    my $store = Exotic::Store->new( root => File::Spec->catdir( $tmp, 'store' ) );
     make_path($rdir);
-
-    write_file(File::Spec->catfile($rdir, 'mytool.pl'), <<'PERL');
+    write_file( File::Spec->catfile( $rdir, 'mytool.pl' ), <<'PERL' );
 use v5.40;
 use File::Path qw(make_path);
 use File::Spec ();
@@ -239,94 +229,81 @@ on_install sub ($ctx) {
     $ctx->set_meta(libs => ['mytool']);
 };
 PERL
-
-    my $repo = Exotic::Repo->new(
-        cache_dir         => File::Spec->catdir($tmp, 'cache'),
-        local_dirs        => [$rdir],
-        use_default_paths => false,
-        offline           => true,
-    );
+    my $repo
+        = Exotic::Repo->new( cache_dir => File::Spec->catdir( $tmp, 'cache' ), local_dirs => [$rdir], use_default_paths => false, offline => true );
     my $resolver = Exotic::Resolver->new(
         store         => $store,
         repo          => $repo,
-        build         => Exotic::Build->new(store => $store, fetch => Exotic::Fetch->new(download_dir => $tmp)),
-        probe_factory => sub ($abi, %o) { Exotic::Probe->new(use_default_paths => false) },
+        build         => Exotic::Build->new( store => $store, fetch => Exotic::Fetch->new( download_dir => $tmp ) ),
+        probe_factory => sub ( $abi, %o ) { Exotic::Probe->new( use_default_paths => false ) }
     );
     Exotic->set_resolver($resolver);
-
     my sub run_cli (@argv) {
-        my ($out, $err) = ('', '');
+        my ( $out, $err ) = ( '', '' );
         open my $ofh, '>', \$out or die $!;
         open my $efh, '>', \$err or die $!;
-        my $rc = Exotic::CLI->new(out => $ofh, err => $efh)->run(@argv);
+        my $rc = Exotic::CLI->new( out => $ofh, err => $efh )->run(@argv);
         close $ofh;
         close $efh;
-        return ($rc, $out, $err);
+        return ( $rc, $out, $err );
     }
-
-    my @shared_flags = ('-p', 'linux', '-a', 'arm64', '-m', 'debug', '-k', 'static', '-f', 'foo=bar,+bar');
+    my @shared_flags = ( '-p', 'linux', '-a', 'arm64', '-m', 'debug', '-k', 'static', '-f', 'foo=bar,+bar' );
 
     # Test xrepo flags: -p linux -a arm64 -m debug -k static -f "foo=bar,+bar"
-    my ($rc1, $o1, $e1) = run_cli('install', 'mytool', @shared_flags);
+    my ( $rc1, $o1, $e1 ) = run_cli( 'install', 'mytool', @shared_flags );
     is $rc1, 0, "install with xrepo flags exited 0 ($e1)";
     like $o1, qr/mytool\@1\.0\.0/, 'installed package';
-
-    my @installed = $store->list(name => 'mytool');
+    my @installed = $store->list( name => 'mytool' );
     is scalar(@installed), 1, 'built 1 slot';
     my $r = $installed[0];
     is $r->abi_key,               'linux-arm64-static', 'mapped -p linux -a arm64 -k static to abi_key';
     is $r->options->{build_type}, 'Debug',              'mapped -m debug to build_type=Debug';
     is $r->options->{foo},        'bar',                'mapped -f foo=bar';
-    ok $r->options->{bar},                              'mapped -f +bar to boolean true';
+    ok $r->options->{bar}, 'mapped -f +bar to boolean true';
 
     # Test fetch command with --json (matching xrepo fetch format)
-    my ($rc_f, $o_f, $e_f) = run_cli('fetch', '--json', 'mytool', @shared_flags);
+    my ( $rc_f, $o_f, $e_f ) = run_cli( 'fetch', '--json', 'mytool', @shared_flags );
     is $rc_f, 0, "exotic fetch --json exited 0 ($e_f)";
     my $fjson = JSON::PP::decode_json($o_f);
-    ok exists $fjson->{includedirs} && ref($fjson->{includedirs}) eq 'ARRAY', 'fetch JSON has includedirs';
-    ok exists $fjson->{linkdirs}    && ref($fjson->{linkdirs})    eq 'ARRAY', 'fetch JSON has linkdirs';
+    ok exists $fjson->{includedirs} && ref( $fjson->{includedirs} ) eq 'ARRAY', 'fetch JSON has includedirs';
+    ok exists $fjson->{linkdirs}    && ref( $fjson->{linkdirs} ) eq 'ARRAY',    'fetch JSON has linkdirs';
     is $fjson->{links}, ['mytool'], 'fetch JSON has links';
 
     # Test fetch --cflags
-    my ($rc_c, $o_c, $e_c) = run_cli('fetch', '--cflags', 'mytool', @shared_flags);
+    my ( $rc_c, $o_c, $e_c ) = run_cli( 'fetch', '--cflags', 'mytool', @shared_flags );
     is $rc_c, 0, "exotic fetch --cflags exited 0 ($e_c)";
     like $o_c, qr/-I.*include/, 'fetch printed cflags';
 
     # Test exotic export and exotic import
-    my $export_tar = File::Spec->catfile($tmp, 'mytool-export.tar.gz');
-    my ($rc_exp, $o_exp, $e_exp) = run_cli('export', '-o', $export_tar, 'mytool', @shared_flags);
+    my $export_tar = File::Spec->catfile( $tmp, 'mytool-export.tar.gz' );
+    my ( $rc_exp, $o_exp, $e_exp ) = run_cli( 'export', '-o', $export_tar, 'mytool', @shared_flags );
     is $rc_exp, 0, "exotic export exited 0 ($e_exp)";
     ok -f $export_tar, 'export created .tar.gz bundle';
 
     # Remove from store (fetch/export reused the same slot without creating a second one)
     $store->remove($r);
-    is scalar($store->list(name => 'mytool')), 0, 'mytool removed from store';
+    is scalar( $store->list( name => 'mytool' ) ), 0, 'mytool removed from store';
 
     # Import back into store from bundle
-    my ($rc_imp, $o_imp, $e_imp) = run_cli('import', '-i', $export_tar);
+    my ( $rc_imp, $o_imp, $e_imp ) = run_cli( 'import', '-i', $export_tar );
     is $rc_imp, 0, "exotic import exited 0 ($e_imp)";
     like $o_imp, qr/Imported mytool\@1\.0\.0/, 'import output confirmed';
-
-    my @restored = $store->list(name => 'mytool');
+    my @restored = $store->list( name => 'mytool' );
     is scalar(@restored), 1, 'mytool restored in store';
-    ok -f File::Spec->catfile($restored[0]->prefix, 'include', 'mytool.h'), 'restored header';
+    ok -f File::Spec->catfile( $restored[0]->prefix, 'include', 'mytool.h' ), 'restored header';
 
     # Test xrepo clean alias
-    my ($rc_cl, $o_cl, $e_cl) = run_cli('clean', '--work');
+    my ( $rc_cl, $o_cl, $e_cl ) = run_cli( 'clean', '--work' );
     is $rc_cl, 0, "clean alias for gc exited 0 ($e_cl)";
-
     Exotic->reset_resolver;
 };
-
-
 subtest 'xrepo flags mapping: -p, -a, -m, -k, -f in CLI' => sub {
     require JSON::PP;
-    my $tmp   = tempdir(CLEANUP => 1);
-    my $rdir  = File::Spec->catdir($tmp, 'recipes');
-    my $store = Exotic::Store->new(root => File::Spec->catdir($tmp, 'store'));
+    my $tmp   = tempdir( CLEANUP => 1 );
+    my $rdir  = File::Spec->catdir( $tmp, 'recipes' );
+    my $store = Exotic::Store->new( root => File::Spec->catdir( $tmp, 'store' ) );
     make_path($rdir);
-
-    write_file(File::Spec->catfile($rdir, 'mytool.pl'), <<'PERL');
+    write_file( File::Spec->catfile( $rdir, 'mytool.pl' ), <<'PERL' );
 use v5.40;
 use File::Path qw(make_path);
 use File::Spec ();
@@ -360,91 +337,73 @@ on_install sub ($ctx) {
     $ctx->set_meta(libs => ['mytool']);
 };
 PERL
-
-    my $repo = Exotic::Repo->new(
-        cache_dir         => File::Spec->catdir($tmp, 'cache'),
-        local_dirs        => [$rdir],
-        use_default_paths => false,
-        offline           => true,
-    );
+    my $repo
+        = Exotic::Repo->new( cache_dir => File::Spec->catdir( $tmp, 'cache' ), local_dirs => [$rdir], use_default_paths => false, offline => true );
     my $resolver = Exotic::Resolver->new(
         store         => $store,
         repo          => $repo,
-        build         => Exotic::Build->new(store => $store, fetch => Exotic::Fetch->new(download_dir => $tmp)),
-        probe_factory => sub ($abi, %o) { Exotic::Probe->new(use_default_paths => false) },
+        build         => Exotic::Build->new( store => $store, fetch => Exotic::Fetch->new( download_dir => $tmp ) ),
+        probe_factory => sub ( $abi, %o ) { Exotic::Probe->new( use_default_paths => false ) }
     );
     Exotic->set_resolver($resolver);
-
     my sub run_cli (@argv) {
-        my ($out, $err) = ('', '');
+        my ( $out, $err ) = ( '', '' );
         open my $ofh, '>', \$out or die $!;
         open my $efh, '>', \$err or die $!;
-        my $rc = Exotic::CLI->new(out => $ofh, err => $efh)->run(@argv);
+        my $rc = Exotic::CLI->new( out => $ofh, err => $efh )->run(@argv);
         close $ofh;
         close $efh;
-        return ($rc, $out, $err);
+        return ( $rc, $out, $err );
     }
-
-    my @shared_flags = ('-p', 'linux', '-a', 'arm64', '-m', 'debug', '-k', 'static', '-f', 'foo=bar,+bar');
+    my @shared_flags = ( '-p', 'linux', '-a', 'arm64', '-m', 'debug', '-k', 'static', '-f', 'foo=bar,+bar' );
 
     # Test xrepo flags: -p linux -a arm64 -m debug -k static -f "foo=bar,+bar"
-    my ($rc1, $o1, $e1) = run_cli('install', 'mytool', @shared_flags);
+    my ( $rc1, $o1, $e1 ) = run_cli( 'install', 'mytool', @shared_flags );
     is $rc1, 0, "install with xrepo flags exited 0 ($e1)";
     like $o1, qr/mytool\@1\.0\.0/, 'installed package';
-
-    my @installed = $store->list(name => 'mytool');
+    my @installed = $store->list( name => 'mytool' );
     is scalar(@installed), 1, 'built 1 slot';
     my $r = $installed[0];
     is $r->abi_key,               'linux-arm64-static', 'mapped -p linux -a arm64 -k static to abi_key';
     is $r->options->{build_type}, 'Debug',              'mapped -m debug to build_type=Debug';
     is $r->options->{foo},        'bar',                'mapped -f foo=bar';
-    ok $r->options->{bar},                              'mapped -f +bar to boolean true';
+    ok $r->options->{bar}, 'mapped -f +bar to boolean true';
 
     # Test fetch command with --json (matching xrepo fetch format)
-    my ($rc_f, $o_f, $e_f) = run_cli('fetch', '--json', 'mytool', @shared_flags);
+    my ( $rc_f, $o_f, $e_f ) = run_cli( 'fetch', '--json', 'mytool', @shared_flags );
     is $rc_f, 0, "exotic fetch --json exited 0 ($e_f)";
     my $fjson = JSON::PP::decode_json($o_f);
-    ok exists $fjson->{includedirs} && ref($fjson->{includedirs}) eq 'ARRAY', 'fetch JSON has includedirs';
-    ok exists $fjson->{linkdirs}    && ref($fjson->{linkdirs})    eq 'ARRAY', 'fetch JSON has linkdirs';
+    ok exists $fjson->{includedirs} && ref( $fjson->{includedirs} ) eq 'ARRAY', 'fetch JSON has includedirs';
+    ok exists $fjson->{linkdirs}    && ref( $fjson->{linkdirs} ) eq 'ARRAY',    'fetch JSON has linkdirs';
     is $fjson->{links}, ['mytool'], 'fetch JSON has links';
 
     # Test fetch --cflags
-    my ($rc_c, $o_c, $e_c) = run_cli('fetch', '--cflags', 'mytool', @shared_flags);
+    my ( $rc_c, $o_c, $e_c ) = run_cli( 'fetch', '--cflags', 'mytool', @shared_flags );
     is $rc_c, 0, "exotic fetch --cflags exited 0 ($e_c)";
     like $o_c, qr/-I.*include/, 'fetch printed cflags';
 
     # Test exotic export and exotic import
-    my $export_tar = File::Spec->catfile($tmp, 'mytool-export.tar.gz');
-    my ($rc_exp, $o_exp, $e_exp) = run_cli('export', '-o', $export_tar, 'mytool', @shared_flags);
+    my $export_tar = File::Spec->catfile( $tmp, 'mytool-export.tar.gz' );
+    my ( $rc_exp, $o_exp, $e_exp ) = run_cli( 'export', '-o', $export_tar, 'mytool', @shared_flags );
     is $rc_exp, 0, "exotic export exited 0 ($e_exp)";
     ok -f $export_tar, 'export created .tar.gz bundle';
 
     # Remove from store (fetch/export reused the same slot without creating a second one)
     $store->remove($r);
-    is scalar($store->list(name => 'mytool')), 0, 'mytool removed from store';
+    is scalar( $store->list( name => 'mytool' ) ), 0, 'mytool removed from store';
 
     # Import back into store from bundle
-    my ($rc_imp, $o_imp, $e_imp) = run_cli('import', '-i', $export_tar);
+    my ( $rc_imp, $o_imp, $e_imp ) = run_cli( 'import', '-i', $export_tar );
     is $rc_imp, 0, "exotic import exited 0 ($e_imp)";
     like $o_imp, qr/Imported mytool\@1\.0\.0/, 'import output confirmed';
-
-    my @restored = $store->list(name => 'mytool');
+    my @restored = $store->list( name => 'mytool' );
     is scalar(@restored), 1, 'mytool restored in store';
-    ok -f File::Spec->catfile($restored[0]->prefix, 'include', 'mytool.h'), 'restored header';
+    ok -f File::Spec->catfile( $restored[0]->prefix, 'include', 'mytool.h' ), 'restored header';
 
     # Test xrepo clean alias
-    my ($rc_cl, $o_cl, $e_cl) = run_cli('clean', '--work');
+    my ( $rc_cl, $o_cl, $e_cl ) = run_cli( 'clean', '--work' );
     is $rc_cl, 0, "clean alias for gc exited 0 ($e_cl)";
-
     Exotic->reset_resolver;
 };
-
-
-
-
-
-
-
-
 #
 done_testing;

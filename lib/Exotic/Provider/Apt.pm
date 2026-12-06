@@ -28,20 +28,21 @@ class Exotic::Provider::Apt : isa(Exotic::Provider) {
         #
         return Exotic::Receipt->new( name => $spec->name, version => $raw_ver, kind => 'library', source => 'system', provider => 'apt' );
     }
-    method search ($query, %opts) {
-          my $bin = $self->find_bin('apt-cache') // return ();
-          (my $q = $query) =~ s/[*?]//g;
-          my ($out, $rc) = $self->capture($bin, 'search', $q);
-          return () if $rc != 0 || $out !~ /\S/;
 
-          my @hits;
-          for my $line (split /\r?\n/, $out) {
-              if ($line =~ /\A([A-Za-z0-9_-]+)\s*=\s*"([^"]+)"(?:\s*#\s*(.*))?/) {
-                  push @hits, { name => $1, version => $2, description => ($3 // ''), provider => 'apt'};
-              }
-          }
-          return @hits;
-      }
+    method search ( $query, %opts ) {
+        my $bin = $self->find_bin('apt-cache') // return ();
+        ( my $q = $query ) =~ s/[*?]//g;
+        my ( $out, $rc ) = $self->capture( $bin, 'search', $q );
+        return () if $rc != 0 || $out !~ /\S/;
+        my @hits;
+        for my $line ( split /\r?\n/, $out ) {
+            if ( $line =~ /\A([A-Za-z0-9_-]+)\s*=\s*"([^"]+)"(?:\s*#\s*(.*))?/ ) {
+                push @hits, { name => $1, version => $2, description => ( $3 // '' ), provider => 'apt' };
+            }
+        }
+        return @hits;
+    }
+
     method install ( $spec, %opts ) {
         my $apt    = $self->find_bin('apt-get')  // die "Provider 'apt' is not available\n";
         my $info   = $self->info( $spec, %opts ) // die "Package '" . $spec->to_string . "' is unavailable or fails version constraint in apt\n";

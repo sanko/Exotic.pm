@@ -10,7 +10,7 @@ class Exotic::Store {
     use JSON::PP        ();
     use Exotic::Receipt ();
     use Exotic::Version ();
-    use Archive::Tar ();
+    use Archive::Tar    ();
     #
     my $SHORT_DIGEST_LEN = 8;
     my $BUILD_SEQ        = 0;
@@ -441,39 +441,37 @@ class Exotic::Store {
         return $matches[0];
     }
 
-
     method remove ($target) {
-            my $digest;
-            my $slot;
-            if ($target isa Exotic::Receipt) {
-                $slot   = $target->prefix;
-                $digest = $target->digest;
-            }
-            else {
-                $slot = $target;
-            }
-            die "No store path provided to remove\n" unless defined $slot && $slot ne '';
+        my $digest;
+        my $slot;
+        if ( $target isa Exotic::Receipt ) {
+            $slot   = $target->prefix;
+            $digest = $target->digest;
+        }
+        else {
+            $slot = $target;
+        }
+        die "No store path provided to remove\n" unless defined $slot && $slot ne '';
+        $self->remove_root($digest) if defined $digest;
+        my $removed = false;
+        if ( -d $slot ) {
+            remove_tree($slot);
+            prune_empty_parents( $slot, $root );
+            $removed = true;
+        }
 
-            $self->remove_root($digest) if defined $digest;
-
-            my $removed = false;
-            if (-d $slot) {
-                remove_tree($slot);
-                prune_empty_parents($slot, $root);
-                $removed = true;
-            }
-            # Fallback: if slot directory wasn't found directly, try finding by digest
-            elsif (defined $digest) {
-                if (my $match = $self->find_by_digest($digest)) {
-                    if (-d $match->prefix) {
-                        remove_tree($match->prefix);
-                        prune_empty_parents($match->prefix, $root);
-                        $removed = true;
-                    }
+        # Fallback: if slot directory wasn't found directly, try finding by digest
+        elsif ( defined $digest ) {
+            if ( my $match = $self->find_by_digest($digest) ) {
+                if ( -d $match->prefix ) {
+                    remove_tree( $match->prefix );
+                    prune_empty_parents( $match->prefix, $root );
+                    $removed = true;
                 }
             }
-            return $removed;
         }
+        return $removed;
+    }
 
     method prune_work () {
         my $w = $self->work_root;
@@ -545,152 +543,184 @@ class Exotic::Store {
             freed_bytes   => $freed_bytes
         };
     }
-    method export_slot ($target, $dest_path) {
-            my $receipt = $target isa Exotic::Receipt
-                ? $target
-                : ($self->find_by_digest($target) // ($self->list(name => $target))[0])
-                // die "Cannot export: slot '$target' not found in store\n";
 
-            my $slot_dir = $receipt->prefix;
-            die "Cannot export: slot directory '$slot_dir' does not exist\n"
-                unless defined $slot_dir && -d $slot_dir;
-
-            my $canon_dest = File::Spec->canonpath($dest_path);
-            my $parent     = dirname($canon_dest);
-            make_path($parent) unless -d $parent;
-
-            if ($canon_dest =~ /\.(?:tar\.gz|tgz)\z/i) {
-                my $tar = Archive::Tar->new;
-                my @stack = (['', $slot_dir]);
-
-                while (my $pair = shift @stack) {
-                    my ($rel_base, $abs_dir) = @$pair;
-                    opendir my $dh, $abs_dir or die "Cannot read '$abs_dir': $!\n";
-                    my @entries = grep { $_ ne '.' && $_ ne '..' } readdir $dh;
-                    closedir $dh;
-
-                    for my $e (@entries) {
-                        my $abs_p = File::Spec->catfile($abs_dir, $e);
-                        my $rel_p = ($rel_base eq '') ? $e : "$rel_base/$e";
-                        $rel_p =~ s{\\}{/}g;
-
-                        if (-l $abs_p && $^O ne 'MSWin32') {
-                            my $link_target = readlink $abs_p;
-                            $tar->add_data($rel_p, '', { type => Archive::Tar::SYMLINK, linkname => $link_target });
-                        }
-                        elsif (-d $abs_p) {
-                            push @stack, [$rel_p, $abs_p];
-                        }
-                        elsif (-f $abs_p) {
-                            open my $fh, '<:raw', $abs_p or die "Cannot read '$abs_p': $!\n";
-                            local $/;
-                            my $content = <$fh> // '';
-                            close $fh;
-                            my $mode = (stat($abs_p))[2] & 0777;
-                            $tar->add_data($rel_p, $content, { mode => $mode });
-                        }
+    method export_slot ( $target, $dest_path ) {
+        my $receipt = $target isa Exotic::Receipt ? $target : ( $self->find_by_digest($target) // ( $self->list( name => $target ) )[0] )
+            // die "Cannot export: slot '$target' not found in store\n";
+        my $slot_dir = $receipt->prefix;
+        die "Cannot export: slot directory '$slot_dir' does not exist\n" unless defined $slot_dir && -d $slot_dir;
+        my $canon_dest = File::Spec->canonpath($dest_path);
+        my $parent     = dirname($canon_dest);
+        make_path($parent) unless -d $parent;
+        if ( $canon_dest =~ /\.(?:tar\.gz|tgz)\z/i ) {
+            my $tar   = Archive::Tar->new;
+            my @stack = ( [ '', $slot_dir ] );
+            while ( my $pair = shift @stack ) {
+                my ( $rel_base, $abs_dir ) = @$pair;
+                opendir my $dh, $abs_dir or die "Cannot read '$abs_dir': $!\n";
+                my @entries = grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+                closedir $dh;
+                for my $e (@entries) {
+                    my $abs_p = File::Spec->catfile( $abs_dir, $e );
+                    my $rel_p = ( $rel_base eq '' ) ? $e : "$rel_base/$e";
+                    $rel_p =~ s{\\}{/}g;
+                    if ( -l $abs_p && $^O ne 'MSWin32' ) {
+                        my $link_target = readlink $abs_p;
+                        $tar->add_data( $rel_p, '', { type => Archive::Tar::SYMLINK, linkname => $link_target } );
+                    }
+                    elsif ( -d $abs_p ) {
+                        push @stack, [ $rel_p, $abs_p ];
+                    }
+                    elsif ( -f $abs_p ) {
+                        open my $fh, '<:raw', $abs_p or die "Cannot read '$abs_p': $!\n";
+                        local $/;
+                        my $content = <$fh> // '';
+                        close $fh;
+                        my $mode = ( stat($abs_p) )[2] & 0777;
+                        $tar->add_data( $rel_p, $content, { mode => $mode } );
                     }
                 }
-                $tar->write($canon_dest, Archive::Tar::COMPRESS_GZIP)
-                    or die "Failed to write export tarball '$canon_dest': " . ($tar->error // 'unknown error') . "\n";
+            }
+            $tar->write( $canon_dest, Archive::Tar::COMPRESS_GZIP ) or
+                die "Failed to write export tarball '$canon_dest': " . ( $tar->error // 'unknown error' ) . "\n";
+        }
+        else {
+            make_path($canon_dest) unless -d $canon_dest;
+            copy_tree( $slot_dir, $canon_dest );
+        }
+        return $canon_dest;
+    }
+
+    method import_slot ( $src_path, %opts ) {
+        die "Import source must be specified\n" unless defined $src_path && $src_path =~ /\S/;
+        my $canon_src = File::Spec->canonpath($src_path);
+        die "Import source '$canon_src' does not exist\n" unless -e $canon_src;
+        my $pin   = $opts{pin}   // true;
+        my $force = $opts{force} // false;
+        $BUILD_SEQ++;
+        my $work_base = $self->work_root;
+        make_path($work_base) unless -d $work_base;
+        my $stage_dir = File::Spec->catdir( $work_base, "import-$$-$BUILD_SEQ" );
+        make_path($stage_dir);
+        try {
+            if ( -d $canon_src ) {
+                copy_tree( $canon_src, $stage_dir );
+            }
+            elsif ( $canon_src =~ /\.(?:tar\.gz|tgz)\z/i ) {
+                my $tar = Archive::Tar->new;
+                $tar->read($canon_src) or die "Failed to read import archive '$canon_src': " . ( $tar->error // 'unknown error' ) . "\n";
+                $tar->setcwd($stage_dir);
+                $tar->extract or die "Failed to extract import archive '$canon_src': " . ( $tar->error // 'unknown error' ) . "\n";
             }
             else {
-                make_path($canon_dest) unless -d $canon_dest;
-                copy_tree($slot_dir, $canon_dest);
+                die "Unsupported import format for '$canon_src' (expected .tar.gz, .tgz, or directory)\n";
+            }
+            my $rfile = $self->receipt_path($stage_dir);
+            die "Import archive '$canon_src' does not contain .exotic/receipt.json\n" unless -f $rfile;
+            my $receipt_data = Exotic::Receipt->read_file($rfile)->to_hash;
+            my $name         = $receipt_data->{name}    // die "Receipt missing name\n";
+            my $version      = $receipt_data->{version} // die "Receipt missing version\n";
+            my $kind         = $receipt_data->{kind}    // 'library';
+            my $abi_key      = $receipt_data->{abi_key} // die "Receipt missing abi_key\n";
+            my $digest       = $receipt_data->{digest}  // die "Receipt missing digest\n";
+            my $slot_tag     = sanitize_segment( $abi_key, 'abi_key' ) . '-' . $self->short_digest($digest);
+            my $final_slot   = File::Spec->catdir( $root, sanitize_segment( $name, 'name' ), sanitize_segment( $version, 'version' ), $slot_tag );
+
+            if ( -d $final_slot && !$force ) {
+                remove_tree($stage_dir);
+                my $existing = Exotic::Receipt->read_file( $self->receipt_path($final_slot) );
+                $self->add_root($existing) if $pin;
+                return $existing;
             }
 
-            return $canon_dest;
+            # Relocate prefix paths inside the receipt to match the destination store slot
+            my $old_pfx = $receipt_data->{prefix} // '';
+            my sub rebase_pfx ($p) {
+                return $p unless defined $p && $old_pfx ne '';
+                if ( $p eq $old_pfx ) {
+                    return $final_slot;
+                }
+                if ( index( $p, $old_pfx ) == 0 ) {
+                    my $sub = substr( $p, length($old_pfx) );
+                    $sub =~ s{\A[\\/]+}{};
+                    return File::Spec->catdir( $final_slot, split( m{[\\/]}, $sub ) );
+                }
+                return $p;
+            }
+            $receipt_data->{prefix}            = $final_slot;
+            $receipt_data->{bin_dirs}          = [ map { rebase_pfx($_) } ( $receipt_data->{bin_dirs}          // [] )->@* ];
+            $receipt_data->{include_dirs}      = [ map { rebase_pfx($_) } ( $receipt_data->{include_dirs}      // [] )->@* ];
+            $receipt_data->{lib_dirs}          = [ map { rebase_pfx($_) } ( $receipt_data->{lib_dirs}          // [] )->@* ];
+            $receipt_data->{pkgconfig_dirs}    = [ map { rebase_pfx($_) } ( $receipt_data->{pkgconfig_dirs}    // [] )->@* ];
+            $receipt_data->{cmake_prefix_dirs} = [ map { rebase_pfx($_) } ( $receipt_data->{cmake_prefix_dirs} // [] )->@* ];
+            $receipt_data->{shared_libs}       = [ map { rebase_pfx($_) } ( $receipt_data->{shared_libs}       // [] )->@* ];
+            $receipt_data->{static_libs}       = [ map { rebase_pfx($_) } ( $receipt_data->{static_libs}       // [] )->@* ];
+            my $final_receipt = Exotic::Receipt->from_hash($receipt_data);
+            $final_receipt->write_file( $self->receipt_path($stage_dir) );
+            my $parent = dirname($final_slot);
+            make_path($parent) unless -d $parent;
+            remove_tree($final_slot) if -d $final_slot;
+            rename $stage_dir, $final_slot or die "Failed to commit imported slot to '$final_slot': $!\n";
+            $self->add_root($final_receipt) if $pin;
+            return $final_receipt;
         }
+        catch ($err) {
+            remove_tree($stage_dir) if -d $stage_dir;
+            die $err;
+        }
+    }
 
-        method import_slot ($src_path, %opts) {
-            die "Import source must be specified\n" unless defined $src_path && $src_path =~ /\S/;
-            my $canon_src = File::Spec->canonpath($src_path);
-            die "Import source '$canon_src' does not exist\n" unless -e $canon_src;
-
-            my $pin   = $opts{pin}   // true;
-            my $force = $opts{force} // false;
-
-            $BUILD_SEQ++;
-            my $work_base = $self->work_root;
-            make_path($work_base) unless -d $work_base;
-            my $stage_dir = File::Spec->catdir($work_base, "import-$$-$BUILD_SEQ");
-            make_path($stage_dir);
-
-            try {
-                if (-d $canon_src) {
-                    copy_tree($canon_src, $stage_dir);
-                }
-                elsif ($canon_src =~ /\.(?:tar\.gz|tgz)\z/i) {
-                    my $tar = Archive::Tar->new;
-                    $tar->read($canon_src)
-                        or die "Failed to read import archive '$canon_src': " . ($tar->error // 'unknown error') . "\n";
-                    $tar->setcwd($stage_dir);
-                    $tar->extract
-                        or die "Failed to extract import archive '$canon_src': " . ($tar->error // 'unknown error') . "\n";
-                }
-                else {
-                    die "Unsupported import format for '$canon_src' (expected .tar.gz, .tgz, or directory)\n";
-                }
-
-                my $rfile = $self->receipt_path($stage_dir);
-                die "Import archive '$canon_src' does not contain .exotic/receipt.json\n" unless -f $rfile;
-
-                my $receipt_data = Exotic::Receipt->read_file($rfile)->to_hash;
-                my $name    = $receipt_data->{name}    // die "Receipt missing name\n";
-                my $version = $receipt_data->{version} // die "Receipt missing version\n";
-                my $kind    = $receipt_data->{kind}    // 'library';
-                my $abi_key = $receipt_data->{abi_key} // die "Receipt missing abi_key\n";
-                my $digest  = $receipt_data->{digest}  // die "Receipt missing digest\n";
-
-                my $slot_tag   = sanitize_segment($abi_key, 'abi_key') . '-' . $self->short_digest($digest);
-                my $final_slot = File::Spec->catdir($root, sanitize_segment($name, 'name'), sanitize_segment($version, 'version'), $slot_tag);
-
-                if (-d $final_slot && !$force) {
-                    remove_tree($stage_dir);
-                    my $existing = Exotic::Receipt->read_file($self->receipt_path($final_slot));
-                    $self->add_root($existing) if $pin;
-                    return $existing;
-                }
-
-                # Relocate prefix paths inside the receipt to match the destination store slot
-                my $old_pfx = $receipt_data->{prefix} // '';
-                my sub rebase_pfx ($p) {
-                    return $p unless defined $p && $old_pfx ne '';
-                    if ($p eq $old_pfx) {
-                        return $final_slot;
-                    }
-                    if (index($p, $old_pfx) == 0) {
-                        my $sub = substr($p, length($old_pfx));
-                        $sub =~ s{\A[\\/]+}{};
-                        return File::Spec->catdir($final_slot, split(m{[\\/]}, $sub));
-                    }
-                    return $p;
-                }
-
-                $receipt_data->{prefix}            = $final_slot;
-                $receipt_data->{bin_dirs}          = [ map { rebase_pfx($_) } ($receipt_data->{bin_dirs} // [])->@* ];
-                $receipt_data->{include_dirs}      = [ map { rebase_pfx($_) } ($receipt_data->{include_dirs} // [])->@* ];
-                $receipt_data->{lib_dirs}          = [ map { rebase_pfx($_) } ($receipt_data->{lib_dirs} // [])->@* ];
-                $receipt_data->{pkgconfig_dirs}    = [ map { rebase_pfx($_) } ($receipt_data->{pkgconfig_dirs} // [])->@* ];
-                $receipt_data->{cmake_prefix_dirs} = [ map { rebase_pfx($_) } ($receipt_data->{cmake_prefix_dirs} // [])->@* ];
-                $receipt_data->{shared_libs}       = [ map { rebase_pfx($_) } ($receipt_data->{shared_libs} // [])->@* ];
-                $receipt_data->{static_libs}       = [ map { rebase_pfx($_) } ($receipt_data->{static_libs} // [])->@* ];
-
-                my $final_receipt = Exotic::Receipt->from_hash($receipt_data);
-                $final_receipt->write_file($self->receipt_path($stage_dir));
-
-                my $parent = dirname($final_slot);
-                make_path($parent) unless -d $parent;
-
-                remove_tree($final_slot) if -d $final_slot;
-                rename $stage_dir, $final_slot or die "Failed to commit imported slot to '$final_slot': $!\n";
-
-                $self->add_root($final_receipt) if $pin;
-                return $final_receipt;
-            }
-            catch ($err) {
-                remove_tree($stage_dir) if -d $stage_dir;
-                die $err;
+    method clean_cache () {
+        my $cache_dir = $ENV{EXOTIC_CACHE}
+            // ( defined( $ENV{XDG_CACHE_HOME} ) && $ENV{XDG_CACHE_HOME} ne '' ? File::Spec->catdir( $ENV{XDG_CACHE_HOME}, 'exotic' ) : undef );
+        my $freed = 0;
+        for my $sub (qw(downloads raw git)) {
+            my $d = defined($cache_dir) ? File::Spec->catdir( $cache_dir, $sub ) : undef;
+            if ( defined $d && -d $d ) {
+                $freed += dir_size_bytes($d);
+                remove_tree($d);
             }
         }
+        return $freed;
+    }
+
+    method scan_packages (@patterns) {
+        my @all = $self->list;
+        my @filtered;
+        if (@patterns) {
+            for my $p (@patterns) {
+                my $re = ( $p =~ /[*?]/ ) ?
+                    do {
+                    ( my $q = $p ) =~ s/\*/.*/g;
+                    $q =~ s/\?/./g;
+                    qr/\A$q\z/i;
+                    } :
+                    qr/\A\Q$p\E\z/i;
+                push @filtered, grep { $_->name =~ $re } @all;
+            }
+        }
+        else {
+            @filtered = @all;
+        }
+        my %seen;
+        my @unique = grep { defined( $_->prefix ) && !$seen{ $_->prefix }++ } @filtered;
+        my @results;
+        for my $r (@unique) {
+            my $pfx = $r->prefix;
+            my @missing;
+            push @missing, 'prefix'       unless -d $pfx;
+            push @missing, 'receipt.json' unless -f $self->receipt_path($pfx);
+            for my $b ( $r->bin_dirs ) {
+                push @missing, "bin_dir: $b" unless -d $b;
+            }
+            for my $inc ( $r->include_dirs ) {
+                push @missing, "include_dir: $inc" unless -d $inc;
+            }
+            for my $lib ( $r->lib_dirs ) {
+                push @missing, "lib_dir: $lib" unless -d $lib;
+            }
+            push @results, { receipt => $r, status => @missing ? 'broken' : 'ok', missing => \@missing };
+        }
+        return @results;
+    }
 }

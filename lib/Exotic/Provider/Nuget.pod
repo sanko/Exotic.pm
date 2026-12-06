@@ -14,9 +14,8 @@ Exotic::Provider::Nuget - Sandboxed NuGet native C/C++ package provider (nuget::
 
 =head1 DESCRIPTION
 
-B<Exotic::Provider::Nuget> queries the NuGet v3 flat-container API, downloads
-F<.nupkg> archives, unpacks them as zip files into L<Exotic::Store>, and
-discovers native C/C++ layouts (F<build/native/include>,
+B<Exotic::Provider::Nuget> queries the NuGet v3 flat-container API, downloads F<.nupkg> archives, unpacks them as zip
+files into L<Exotic::Store>, and discovers native C/C++ layouts (F<build/native/include>,
 F<runtimes/E<lt>ridE<gt>/native>, F<tools/>) without requiring the .NET SDK.
 
 =head1 METHODS

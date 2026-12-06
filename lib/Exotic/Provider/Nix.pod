@@ -14,10 +14,9 @@ Exotic::Provider::Nix - Sandboxed Nix store/flake provider (nix::)
 
 =head1 DESCRIPTION
 
-B<Exotic::Provider::Nix> wraps C<nix search>, C<nix eval>, and C<nix build>
-as a sandboxed provider (C<< is_system_mutating => false >>,
-C<< supported_oses => qw(linux darwin) >>) returning the resulting
-F</nix/store/...> paths in an L<Exotic::Receipt>.
+B<Exotic::Provider::Nix> wraps C<nix search>, C<nix eval>, and C<nix build> as a sandboxed provider (C<<
+is_system_mutating => false >>, C<< supported_oses => qw(linux darwin) >>) returning the resulting F</nix/store/...>
+paths in an L<Exotic::Receipt>.
 
 =head1 METHODS
 
